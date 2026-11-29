@@ -1,6 +1,6 @@
 import type { ZodError } from "zod";
 import { validateDataIntegrity } from "@/lib/data-integrity";
-import { canAccessOrder } from "@/lib/auth/permissions";
+import { canAccessOrder, requirePartner } from "@/lib/auth/permissions";
 import {
   actionRequiresNote,
   canTransition,
@@ -37,6 +37,7 @@ import type {
   Payment,
   PickupAddress,
   Role,
+  User,
 } from "@/types/entities";
 import { createDefaultContainer, type ServiceContainer } from "./container";
 import {
@@ -82,6 +83,11 @@ export interface OrderService {
   getOrderDetailForCustomer(
     orderId: string,
     customerId: string,
+  ): Result<CustomerOrderDetail | null>;
+  listOrdersForPartner(actorUserId: string): Result<Order[]>;
+  getOrderDetailForPartner(
+    orderId: string,
+    actorUserId: string,
   ): Result<CustomerOrderDetail | null>;
   transitionOrder(input: TransitionOrderInput): Result<TransitionOrderResult>;
 }
@@ -652,6 +658,104 @@ export function getOrderDetailForCustomer(
   return ok({ order, payment, history, partner });
 }
 
+function resolvePartnerScope(
+  store: ClairWashData,
+  actorUserId: string,
+): Result<{ actor: User; ownedPartner: Partner }> {
+  const actor = store.users.find((item) => item.id === actorUserId.trim());
+
+  if (!actor || !requirePartner(actor)) {
+    return err(
+      createError("FORBIDDEN", "Hanya mitra aktif yang dapat melihat pesanan."),
+    );
+  }
+
+  const ownedPartner = store.partners.find(
+    (item) => item.ownerId === actor.id,
+  );
+
+  if (!ownedPartner) {
+    return err(createError("FORBIDDEN", "Profil mitra tidak ditemukan."));
+  }
+
+  return ok({ actor, ownedPartner });
+}
+
+export function listOrdersForPartner(
+  actorUserId: string,
+  container: ServiceContainer = createDefaultContainer(),
+): Result<Order[]> {
+  if (!actorUserId.trim()) {
+    return err(createError("VALIDATION_FAILED", "Akun mitra tidak valid."));
+  }
+
+  const dataResult = collectData(container);
+
+  if (!dataResult.ok) {
+    return err(dataResult.error);
+  }
+
+  const scope = resolvePartnerScope(dataResult.value, actorUserId);
+
+  if (!scope.ok) {
+    return err(scope.error);
+  }
+
+  return ok(
+    dataResult.value.orders
+      .filter((order) => order.partnerId === scope.value.ownedPartner.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+  );
+}
+
+export function getOrderDetailForPartner(
+  orderId: string,
+  actorUserId: string,
+  container: ServiceContainer = createDefaultContainer(),
+): Result<CustomerOrderDetail | null> {
+  if (!orderId.trim() || !actorUserId.trim()) {
+    return err(
+      createError("VALIDATION_FAILED", "Id pesanan atau mitra tidak valid."),
+    );
+  }
+
+  const dataResult = collectData(container);
+
+  if (!dataResult.ok) {
+    return err(dataResult.error);
+  }
+
+  const store = dataResult.value;
+  const scope = resolvePartnerScope(store, actorUserId);
+
+  if (!scope.ok) {
+    return err(scope.error);
+  }
+
+  const order = store.orders.find((item) => item.id === orderId.trim());
+  const orderPartner = store.partners.find(
+    (item) => item.id === order?.partnerId,
+  );
+
+  if (
+    !order ||
+    !orderPartner ||
+    !canAccessOrder(scope.value.actor, order, orderPartner.ownerId)
+  ) {
+    return ok(null);
+  }
+
+  const payment =
+    store.payments.find((item) => item.orderId === order.id) ?? null;
+  const history = store.orderHistory
+    .filter((item) => item.orderId === order.id)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const partner =
+    store.partners.find((item) => item.id === order.partnerId) ?? null;
+
+  return ok({ order, payment, history, partner });
+}
+
 function buildTransitionNotifications(
   order: Order,
   actorName: string,
@@ -878,6 +982,10 @@ export function createOrderService(
       listOrdersForCustomer(customerId, container),
     getOrderDetailForCustomer: (orderId: string, customerId: string) =>
       getOrderDetailForCustomer(orderId, customerId, container),
+    listOrdersForPartner: (actorUserId: string) =>
+      listOrdersForPartner(actorUserId, container),
+    getOrderDetailForPartner: (orderId: string, actorUserId: string) =>
+      getOrderDetailForPartner(orderId, actorUserId, container),
     transitionOrder: (input: TransitionOrderInput) =>
       transitionOrder(input, container),
   };

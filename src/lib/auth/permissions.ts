@@ -1,4 +1,4 @@
-import type { Order, Role, User } from "@/types/entities";
+import type { Order, Partner, Role, User } from "@/types/entities";
 
 function hasRole(user: User | null, role: Role): boolean {
   return user !== null && user.status === "active" && user.role === role;
@@ -22,6 +22,18 @@ export function canAccessRole(
 ): boolean {
   const allowed = Array.isArray(roles) ? roles : [roles];
   return allowed.some((role) => hasRole(user, role));
+}
+
+export function canManagePartner(
+  user: User | null,
+  partner: Partner | null,
+): boolean {
+  return (
+    partner !== null &&
+    requirePartner(user) &&
+    user !== null &&
+    user.id === partner.ownerId
+  );
 }
 
 export function canAccessOrder(

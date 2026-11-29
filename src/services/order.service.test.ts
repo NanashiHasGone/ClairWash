@@ -19,8 +19,10 @@ import {
   createOrderService,
   getAllowedActions,
   getOrderDetailForCustomer,
+  getOrderDetailForPartner,
   getOrderForCustomer,
   listOrdersForCustomer,
+  listOrdersForPartner,
   transitionOrder,
   type CreateOrderInput,
   type CreateOrderResult,
@@ -1030,5 +1032,113 @@ describe("customer snapshot sync", () => {
       (order) => order.customerId === dimas.id,
     );
     expect(JSON.stringify(after)).toBe(JSON.stringify(before));
+  });
+});
+
+describe("partner order operations", () => {
+  it("mendaftarkan dan mengambil detail pesanan sesuai owner mitra", async () => {
+    const container = await setup();
+    const ownerA = findUser(container, "partner-a@clairwash.demo");
+    const ownerB = findUser(container, "partner-b@clairwash.demo");
+    const customer = findUser(container, "customer@clairwash.demo");
+    const orderA = findOrderBySuffix(container, "0001");
+    const orderB = findOrderBySuffix(container, "0004");
+
+    expect(
+      unwrap(listOrdersForPartner(ownerA.id, container)).map((item) =>
+        item.orderCode.slice(-4),
+      ),
+    ).toEqual(["0005", "0001"]);
+    expect(
+      unwrap(listOrdersForPartner(ownerB.id, container)).map((item) =>
+        item.orderCode.slice(-4),
+      ),
+    ).toEqual(["0004", "0002"]);
+
+    const detail = unwrap(
+      getOrderDetailForPartner(orderB.id, ownerB.id, container),
+    );
+    expect(detail?.order.id).toBe(orderB.id);
+    expect(detail?.payment?.status).toBe("paid");
+    expect(detail?.partner?.ownerId).toBe(ownerB.id);
+
+    expect(
+      unwrap(getOrderDetailForPartner(orderB.id, ownerA.id, container)),
+    ).toBeNull();
+    expect(
+      getOrderDetailForPartner(orderA.id, customer.id, container).ok,
+    ).toBe(false);
+  });
+
+  it("menolak aksi partner tanpa alasan dan menyimpan alasan penolakan", async () => {
+    const container = await setup();
+    const ownerB = findUser(container, "partner-b@clairwash.demo");
+    const order = findOrderBySuffix(container, "0004");
+
+    const invalid = transitionOrder(
+      {
+        orderId: order.id,
+        to: "rejected",
+        actor: "partner",
+        userId: ownerB.id,
+      },
+      container,
+    );
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) {
+      expect(invalid.error.code).toBe("VALIDATION_FAILED");
+    }
+
+    const rejected = unwrap(
+      transitionOrder(
+        {
+          orderId: order.id,
+          to: "rejected",
+          actor: "partner",
+          userId: ownerB.id,
+          note: "Kapasitas penjemputan penuh.",
+        },
+        container,
+      ),
+    );
+    expect(rejected.order.status).toBe("rejected");
+    expect(rejected.order.rejectionReason).toBe("Kapasitas penjemputan penuh.");
+    expect(rejected.payment.status).toBe("refunded");
+    expect(
+      unwrap(container.repositories.orderHistory.getAll()).some(
+        (item) =>
+          item.orderId === order.id && item.note === "Kapasitas penjemputan penuh.",
+      ),
+    ).toBe(true);
+  });
+
+  it("menandai pesanan tunai lunas saat selesai walau mitra nonaktif", async () => {
+    const container = await setup();
+    const ownerB = findUser(container, "partner-b@clairwash.demo");
+    const order = findOrderBySuffix(container, "0002");
+    const partnerB = findPartner(container, "Bersih Cepat Express");
+
+    moveToStatus(container, order, "awaiting_customer_pickup", ownerB.id);
+    unwrap(
+      container.repositories.partners.update({ ...partnerB, isActive: false }),
+    );
+
+    const completed = unwrap(
+      transitionOrder(
+        {
+          orderId: order.id,
+          to: "completed",
+          actor: "partner",
+          userId: ownerB.id,
+        },
+        container,
+      ),
+    );
+    expect(completed.order.status).toBe("completed");
+    expect(completed.order.paymentStatus).toBe("paid");
+    expect(completed.payment.status).toBe("paid");
+    expect(
+      validateDataIntegrity(snapshotData(container)).ok,
+    ).toBe(true);
   });
 });

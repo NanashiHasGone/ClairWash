@@ -69,4 +69,46 @@ describe("data integrity validator", () => {
       `Pembayaran ${data.orders[0].orderCode} tidak cocok.`,
     );
   });
+
+  it("menerima pesanan lama walau harga layanan, komisi, dan profil mitra diubah", async () => {
+    const data = clone(await buildSeedData(seedTime));
+    const order = data.orders[0];
+    const service = data.services.find((item) => item.id === order.serviceId);
+    const partner = data.partners.find((item) => item.id === order.partnerId);
+
+    expect(service).toBeDefined();
+    expect(partner).toBeDefined();
+    if (service) {
+      service.pricePerKg = 9_999;
+      service.minimumChargeKg = 10;
+      service.name = "Layanan Baru";
+      service.type = "iron_only";
+    }
+    if (partner) {
+      partner.businessName = "Nama Usaha Baru";
+      partner.deliveryFee = 99_000;
+    }
+    data.settings.commissionRate = 50;
+
+    expect(problemMessages(data)).toEqual([]);
+    expect(order.totalPrice).toBe(38_000);
+  });
+
+  it("tetap menolak snapshot harga yang dirusak", async () => {
+    const data = clone(await buildSeedData(seedTime));
+    data.orders[0].pricePerKgSnapshot = 9_999;
+
+    expect(problemMessages(data)).toContain(
+      `Perhitungan harga ${data.orders[0].orderCode} tidak cocok.`,
+    );
+  });
+
+  it("tetap menolak snapshot identitas pelanggan yang tidak disinkronkan", async () => {
+    const data = clone(await buildSeedData(seedTime));
+    data.orders[0].customerPhoneSnapshot = "0812-9999-9999";
+
+    expect(problemMessages(data)).toContain(
+      `Snapshot pelanggan ${data.orders[0].orderCode} tidak cocok.`,
+    );
+  });
 });

@@ -346,3 +346,96 @@ Skenario browser yang diuji: login dan badge dua notifikasi seed, daftar empat a
 - Halaman partner/admin masih `TEMPORARY` dan menjadi cakupan Fase 6/7.
 - `createOrder`, `transitionOrder`, dan `updateCustomerProfile` melakukan beberapa write repository tanpa transaksi; bila salah satu gagal, write sebelumnya tidak digulung. Ini menjadi bahan keputusan saat migrasi ke backend nyata.
 - Aksi partner dan admin pada pesanan masih tersedia di service tetapi belum dipasang ke UI.
+
+## Fase 6 - Dashboard mitra (2026-11-29)
+
+### Perubahan
+
+- `docs/DATA-MODEL.md` mendokumentasikan snapshot historis, agregasi pendapatan, mitra nonaktif, dan batasan penulisan data prototype.
+- `src/lib/data-integrity.ts` menghitung ulang nilai pesanan dari snapshot yang dibekukan, bukan dari layanan/mitra terkini; tiga test integritas baru menolak manipulasi snapshot harga, komisi, dan relasi.
+- `src/lib/auth/permissions.ts` menambah `canManagePartner` untuk membatasi profil/layanan hanya kepada pemilik mitra aktif; transisi pesanan tetap memakai `getAllowedActions` dan `transitionOrder` yang sudah ada.
+- `src/services/pricing.service.ts` menambah `summarizePartnerEarnings`: hanya `completed`, angka berasal dari snapshot, ongkir dilaporkan terpisah.
+- `src/services/partner.service.ts` menambah `getForOwner`, `getDashboardStats`, `getEarningsForOwner`, `listServicesForOwner`, `createService`, `updateService`, `setServiceActive`, dan `updateProfile`, semuanya terikat pada `ownerId` dan mengembalikan `Result`.
+- `src/services/order.service.ts` menambah `listOrdersForPartner` dan `getOrderDetailForPartner`; keduanya membatasi hasil pada pesanan mitra milik aktor. `getOrderDetailForPartner` kini memeriksa owner dari partner pada pesanan, bukan asumsi partner aktif saat ini.
+- Skema Zod baru: `src/schemas/service.ts` untuk input layanan dan `src/schemas/partner.ts` untuk formulir profil (area layanan berupa string) serta input service (area layanan berupa array), sehingga resolver React Hook Form tidak mengalami mismatch tipe input/output.
+- `src/lib/utils/partner-order-groups.ts` menjadi satu-satunya pengelompokan tab pesanan mitra: baru, penjemputan, diproses, siap, selesai, dan ditutup.
+- `src/lib/utils/form-input.ts` menambah parser boolean dan angka yang menerima baik nilai dari `reset` (boolean/number) maupun nilai DOM (string), termasuk desimal koma dan titik. Ini memperbaiki formulir profil yang sebelumnya mengira select bernilai false setelah data seed dimuat.
+- Hook baru: `use-partner-dashboard`, `use-partner-orders`, `use-partner-services`, dan `use-partner-profile`; seluruh UI mitra memakai hooks ini dan tidak menyentuh storage/repository.
+- Seluruh halaman `src/app/partner/` tidak lagi `TEMPORARY`: dashboard, pesanan masuk, pesanan aktif, detail pesanan dinamis `/partner/orders/[orderId]`, layanan, profil, dan pendapatan. Detail pesanan menampilkan `partnerNameSnapshot` dan seluruh angka historis.
+- Komponen mitra baru mencakup StatCard, kartu/daftar/detail/aksi pesanan, tabs kategori, konfirmasi tolak dengan alasan, pengelola layanan dengan arsip bukan hapus, formulir profil, banner mitra nonaktif, dan tampilan pendapatan; loading, error, empty state, toast, dan konfirmasi tersedia.
+- `src/components/layout/notification-bell.tsx` mengarahkan notifikasi mitra ke `/partner/orders/${orderId}`.
+- `src/components/ui/stat-card.tsx` dipakai bersama oleh dashboard dan pendapatan.
+
+### Verifikasi tooling
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 23 file test, 162 test lulus (20 test baru/diperluas untuk Fase 6) |
+| `npm run build` | Berhasil; 33 rute statis/Partial Prerender, termasuk `/partner/orders/[orderId]` |
+| Uji browser Edge headless lewat CDP | 31 skenario lulus, 0 error konsol |
+
+Skenario browser yang diuji: dashboard Mitra B menampilkan statistik dan pesanan baru, daftar pesanan hanya berisi pesanan B, tab pesanan aktif, kartu membuka detail, aksi tolak menyimpan alasan dan refund digital, tambah layanan baru, pendapatan Mitra B tetap Rp0, angka seed Mitra A, profil usaha tersimpan setelah perbaikan parser boolean, pesanan lama tetap menampilkan nama usaha dan harga snapshot, pendapatan Mitra A sesuai Rp38.000/Rp2.800/Rp25.200, enam halaman mitra tanpa overflow pada 360/768/1280 px, serta tanpa error konsol.
+
+### Keputusan teknis
+
+1. Field harga, komisi, nama layanan, nama mitra, dan ongkir pada pesanan adalah catatan historis murni. Hanya identitas pelanggan yang diselaraskan oleh `syncCustomerSnapshots` sesuai aturan integritas yang sudah ada.
+2. `validateDataIntegrity` menghitung ulang dari snapshot pesanan supaya perubahan tarif atau profil tidak membuat data lama dianggap rusak, sambil tetap menolak perubahan angka pesanan yang tidak melalui service.
+3. Pendapatan dan statistik hanya menghitung `completed`; komisi dan bersih tidak dihitung ulang dengan tarif saat ini.
+4. Mitra nonaktif tidak menerima pesanan baru tetapi tetap boleh menyelesaikan pesanan yang sudah berjalan; transisi status tidak memeriksa `isActive`.
+5. Ikon status tetap berada di komponen, sedangkan aturan status tetap satu-satunya di `constants/order-status.ts` dan `order.service.ts`; tidak ada duplikasi aturan di JSX.
+6. `canManagePartner` dipakai untuk profil/layanan, sedangkan akses baca pesanan memakai owner partner dari pesanan itu sendiri. RoleGuard browser tetap simulasi dan produksi wajib memeriksa di server.
+7. `PartnerProfileFormValues` memakai `serviceAreas` berupa string sedangkan `PartnerProfileInput` memakai array; pemisahan ini menghindari mismatch resolver React Hook Form dengan Zod 4. `partnerProfileInputSchema.safeParse` tetap dipakai sebagai pemeriksaan akhir sebelum service.
+8. React Hook Form menerapkan `setValueAs` juga saat `reset`, sehingga parser boolean menerima `true` boolean maupun string `"true"`; parser numerik menerima number maupun string desimal.
+9. Operasi baru Fase 6 mengikuti batasan prototype: beberapa penulisan repository tanpa transaksi/rollback. Tidak ada dependency baru dan arsitektur UI → hooks → services → repositories → StorageAdapter tidak diubah.
+
+### Masalah tersisa
+
+- Halaman admin masih `TEMPORARY` dan menjadi cakupan Fase 7.
+- Multi-write tanpa rollback masih berlaku untuk pembuatan pesanan, transisi status, sinkronisasi identitas pelanggan, dan operasi mitra; keputusan migrasi backend belum diambil.
+- RoleGuard dan pembayaran digital tetap simulasi sisi browser sesuai cakupan prototype.
+
+## CATATAN SESI - Penutupan kerja 2026-11-29
+
+### Fase yang sedang dikerjakan
+
+Fase 6 — Dashboard mitra. Pekerjaan Fase 6 sudah diimplementasikan dan diverifikasi pada sesi ini; sesi dihentikan sebelum memulai Fase 7.
+
+### Sudah selesai dan teruji
+
+- Service owner-scoped untuk profil, layanan, statistik, pendapatan, dan query pesanan mitra; Zod, `Result`, dan `canManagePartner` sudah dipakai.
+- Seluruh halaman mitra tidak lagi `TEMPORARY`, termasuk rute dinamis `/partner/orders/[orderId]`; notifikasi mitra menuju detail pesanan.
+- Snapshot pesanan, validator integritas, aturan status, dan agregasi pendapatan hanya dari `completed` sudah diuji dengan Vitest.
+- Browser Edge headless via CDP: 31/31 skenario lulus, 0 error konsol, termasuk enam halaman mitra pada 360/768/1280 px.
+- Perbaikan bug parser `setValueAs` saat `reset` dan penampilan `partnerNameSnapshot` sudah diverifikasi ulang.
+
+### Setengah jadi / belum diuji
+
+- Fase 7 (admin) belum dimulai.
+- Aksi Terima dan ubah/arsip layanan diuji di level service, belum lewat klik browser; browser menguji aksi tolak dan tambah layanan.
+- Multi-write tanpa rollback masih menjadi batasan prototype; keputusan migrasi backend belum diambil.
+- RoleGuard dan pembayaran digital tetap simulasi browser; belum ada verifikasi server-side.
+
+### Hasil empat perintah penutupan
+
+| Perintah | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 23 file test, 162 test lulus |
+| `npm run build` | Berhasil; 33 rute statis/Partial Prerender |
+
+### Halaman `TEMPORARY` yang tersisa
+
+- `src/app/admin/customers/page.tsx`
+- `src/app/admin/orders/page.tsx`
+- `src/app/admin/partners/page.tsx`
+- `src/app/admin/payments/page.tsx`
+- `src/app/admin/settings/page.tsx`
+
+`/admin` hanya redirect ke `/admin/dashboard`, dan `/admin/dashboard` masih memakai `DashboardOverview` generik tanpa penanda `TEMPORARY`.
+
+### Langkah pertama besok
+
+Buka mode Plan untuk Fase 7: baca bagian admin pada `docs/SPEC.md` dan `docs/CHANGELOG.md`, lalu sajikan rencana penggantian kelima halaman `TEMPORARY` di atas beserta test dan risikonya; tunggu persetujuan sebelum Build.

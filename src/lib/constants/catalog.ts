@@ -28,6 +28,23 @@ export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
   refunded: "Dikembalikan",
 };
 
+export const PARTNER_IMAGE_URLS = [
+  "/images/partners/partner-a.svg",
+  "/images/partners/partner-b.svg",
+  "/images/partners/partner-c.svg",
+] as const;
+
+export type PartnerImageUrl = (typeof PARTNER_IMAGE_URLS)[number];
+
+export const PARTNER_IMAGE_OPTIONS: readonly {
+  value: PartnerImageUrl;
+  label: string;
+}[] = [
+  { value: PARTNER_IMAGE_URLS[0], label: "Ilustrasi Biru" },
+  { value: PARTNER_IMAGE_URLS[1], label: "Ilustrasi Teal" },
+  { value: PARTNER_IMAGE_URLS[2], label: "Ilustrasi Navy" },
+];
+
 export const PRICE_BAND_IDS = ["under_5000", "5000_7000", "above_7000"] as const;
 export type PriceBandId = (typeof PRICE_BAND_IDS)[number];
 

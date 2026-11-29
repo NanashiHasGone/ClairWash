@@ -201,6 +201,15 @@ export function NotificationBell({ placement }: NotificationBellProps) {
                         Lihat Pesanan
                       </Link>
                     ) : null}
+                    {notification.orderId && user?.role === "partner" ? (
+                      <Link
+                        href={`/partner/orders/${notification.orderId}`}
+                        onClick={() => setIsOpen(false)}
+                        className={buttonStyles("ghost", "sm")}
+                      >
+                        Lihat Pesanan
+                      </Link>
+                    ) : null}
                   </div>
                 </li>
               ))}

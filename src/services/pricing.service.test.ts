@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { buildSeedData } from "@/data/seed";
 import {
   calculateBillableWeight,
   calculateCommission,
   calculatePrice,
+  summarizePartnerEarnings,
 } from "./pricing.service";
 
 const baseInput = {
@@ -58,5 +60,18 @@ describe("pricing service", () => {
   it("membulatkan berat ke atas dan komisi ke terdekat", () => {
     expect(calculateBillableWeight(3.01, 3)).toBe(4);
     expect(calculateCommission(25_500, 12.5)).toBe(3_188);
+  });
+
+  it("mengagregasi pendapatan hanya dari pesanan selesai", async () => {
+    const data = await buildSeedData(new Date("2026-11-29T09:00:00.000Z"));
+    const summary = summarizePartnerEarnings(data.orders);
+
+    expect(summary).toEqual({
+      grossTotal: 38_000,
+      commissionTotal: 2_800,
+      netTotal: 25_200,
+      deliveryTotal: 10_000,
+      completedCount: 1,
+    });
   });
 });

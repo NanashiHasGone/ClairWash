@@ -1,4 +1,4 @@
-import type { FulfillmentMethod } from "@/types/entities";
+import type { FulfillmentMethod, Order } from "@/types/entities";
 
 export interface PriceInput {
   pricePerKg: number;
@@ -16,6 +16,14 @@ export interface PriceBreakdown {
   totalPrice: number;
   commissionAmount: number;
   partnerNetAmount: number;
+}
+
+export interface PartnerEarningsSummary {
+  grossTotal: number;
+  commissionTotal: number;
+  netTotal: number;
+  deliveryTotal: number;
+  completedCount: number;
 }
 
 export function calculateBillableWeight(
@@ -53,4 +61,31 @@ export function calculatePrice(input: PriceInput): PriceBreakdown {
     commissionAmount,
     partnerNetAmount: laundrySubtotal - commissionAmount,
   };
+}
+
+export function summarizePartnerEarnings(
+  orders: readonly Order[],
+): PartnerEarningsSummary {
+  return orders.reduce<PartnerEarningsSummary>(
+    (summary, order) => {
+      if (order.status !== "completed") {
+        return summary;
+      }
+
+      return {
+        grossTotal: summary.grossTotal + order.totalPrice,
+        commissionTotal: summary.commissionTotal + order.commissionAmount,
+        netTotal: summary.netTotal + order.partnerNetAmount,
+        deliveryTotal: summary.deliveryTotal + order.deliveryFee,
+        completedCount: summary.completedCount + 1,
+      };
+    },
+    {
+      grossTotal: 0,
+      commissionTotal: 0,
+      netTotal: 0,
+      deliveryTotal: 0,
+      completedCount: 0,
+    },
+  );
 }

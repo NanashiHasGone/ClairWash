@@ -94,25 +94,12 @@ export function validateDataIntegrity(
     ) {
       add("DATA_INTEGRITY", `Snapshot pelanggan ${order.orderCode} tidak cocok.`);
     }
-    if (partner && order.partnerNameSnapshot !== partner.businessName) {
-      add("DATA_INTEGRITY", `Snapshot mitra ${order.orderCode} tidak cocok.`);
-    }
-    if (
-      service &&
-      (order.serviceNameSnapshot !== service.name ||
-        order.serviceTypeSnapshot !== service.type ||
-        order.pricePerKgSnapshot !== service.pricePerKg ||
-        order.minimumChargeKgSnapshot !== service.minimumChargeKg)
-    ) {
-      add("DATA_INTEGRITY", `Snapshot layanan ${order.orderCode} tidak cocok.`);
-    }
-
     const expected = calculatePrice({
       pricePerKg: order.pricePerKgSnapshot,
       minimumChargeKg: order.minimumChargeKgSnapshot,
       estimatedWeightKg: order.estimatedWeightKg,
       fulfillmentMethod: order.fulfillmentMethod,
-      deliveryFee: partner?.deliveryFee ?? order.deliveryFee,
+      deliveryFee: order.deliveryFee,
       commissionRate: order.commissionRateSnapshot,
     });
 

@@ -1,20 +1,31 @@
 import type { ZodError } from "zod";
+import { canManagePartner, requirePartner } from "@/lib/auth/permissions";
 import { PRICE_BANDS, type PriceBandId } from "@/lib/constants/catalog";
+import { isTerminalStatus } from "@/lib/constants/order-status";
 import { createError, type AppError } from "@/lib/errors";
 import { err, ok, type Result } from "@/lib/result";
+import { nowIso } from "@/lib/utils/date";
+import { createId } from "@/lib/utils/id";
 import {
   featuredLimitSchema,
   partnerFiltersSchema,
   partnerIdSchema,
 } from "@/schemas/catalog";
+import { partnerProfileInputSchema, type PartnerProfileInput } from "@/schemas/partner";
+import { serviceIdSchema, serviceInputSchema, type ServiceInput } from "@/schemas/service";
 import type {
   FulfillmentMethod,
   LaundryService,
   OperatingHours,
   Partner,
   ServiceType,
+  User,
 } from "@/types/entities";
 import { createDefaultContainer, type ServiceContainer } from "./container";
+import {
+  summarizePartnerEarnings,
+  type PartnerEarningsSummary,
+} from "./pricing.service";
 
 export interface PartnerSummary {
   id: string;
@@ -40,6 +51,14 @@ export interface PartnerFilterOptions {
   areas: string[];
 }
 
+export interface PartnerDashboardStats {
+  newOrders: number;
+  activeOrders: number;
+  completedOrders: number;
+  grossTotal: number;
+  estimatedNet: number;
+}
+
 export interface PartnerFilters {
   search?: string;
   area?: string;
@@ -53,6 +72,26 @@ export interface PartnerService {
   getDetail(partnerId: string): Result<PartnerDetail | null>;
   getFeatured(limit?: number): Result<PartnerSummary[]>;
   getFilterOptions(): Result<PartnerFilterOptions>;
+  getForOwner(actorUserId: string): Result<Partner | null>;
+  listServicesForOwner(actorUserId: string): Result<LaundryService[]>;
+  getDashboardStats(actorUserId: string): Result<PartnerDashboardStats>;
+  getEarningsForOwner(actorUserId: string): Result<PartnerEarningsSummary>;
+  updateProfile(
+    actorUserId: string,
+    input: PartnerProfileInput,
+    now?: Date,
+  ): Result<Partner>;
+  createService(actorUserId: string, input: ServiceInput): Result<LaundryService>;
+  updateService(
+    actorUserId: string,
+    serviceId: string,
+    input: ServiceInput,
+  ): Result<LaundryService>;
+  setServiceActive(
+    actorUserId: string,
+    serviceId: string,
+    isActive: boolean,
+  ): Result<LaundryService>;
 }
 
 function validationError(error: ZodError): AppError {
@@ -71,6 +110,46 @@ export function createPartnerService(
 ): PartnerService {
   const partnerRepository = container.repositories.partners;
   const serviceRepository = container.repositories.services;
+  const userRepository = container.repositories.users;
+  const orderRepository = container.repositories.orders;
+
+  function resolveOwnedPartner(
+    actorUserId: string,
+  ): Result<{ user: User; partner: Partner }> {
+    const userId = actorUserId.trim();
+
+    if (!userId) {
+      return err(createError("FORBIDDEN", "Akun mitra tidak ditemukan."));
+    }
+
+    const userResult = userRepository.getById(userId);
+
+    if (!userResult.ok) {
+      return err(userResult.error);
+    }
+
+    const user = userResult.value;
+
+    if (!requirePartner(user)) {
+      return err(createError("FORBIDDEN"));
+    }
+
+    const partnersResult = partnerRepository.getAll();
+
+    if (!partnersResult.ok) {
+      return err(partnersResult.error);
+    }
+
+    const partner = partnersResult.value.find(
+      (item) => item.ownerId === userId,
+    );
+
+    if (!user || !partner || !canManagePartner(user, partner)) {
+      return err(createError("FORBIDDEN"));
+    }
+
+    return ok({ user, partner });
+  }
 
   function buildSummaries(): Result<PartnerSummary[]> {
     const partnersResult = partnerRepository.getAll();
@@ -283,6 +362,226 @@ export function createPartnerService(
         .sort(compareNames);
 
       return ok({ areas });
+    },
+
+    getForOwner(actorUserId: string): Result<Partner | null> {
+      const owned = resolveOwnedPartner(actorUserId);
+
+      if (!owned.ok) {
+        return err(owned.error);
+      }
+
+      return ok(owned.value.partner);
+    },
+
+    listServicesForOwner(actorUserId: string): Result<LaundryService[]> {
+      const owned = resolveOwnedPartner(actorUserId);
+
+      if (!owned.ok) {
+        return err(owned.error);
+      }
+
+      const servicesResult = serviceRepository.getAll();
+
+      if (!servicesResult.ok) {
+        return err(servicesResult.error);
+      }
+
+      return ok(
+        servicesResult.value
+          .filter((item) => item.partnerId === owned.value.partner.id)
+          .sort((a, b) => a.pricePerKg - b.pricePerKg || compareNames(a.name, b.name)),
+      );
+    },
+
+    getDashboardStats(actorUserId: string): Result<PartnerDashboardStats> {
+      const owned = resolveOwnedPartner(actorUserId);
+
+      if (!owned.ok) {
+        return err(owned.error);
+      }
+
+      const ordersResult = orderRepository.getAll();
+
+      if (!ordersResult.ok) {
+        return err(ordersResult.error);
+      }
+
+      const orders = ordersResult.value.filter(
+        (item) => item.partnerId === owned.value.partner.id,
+      );
+      const earnings = summarizePartnerEarnings(orders);
+
+      return ok({
+        newOrders: orders.filter(
+          (item) => item.status === "pending_partner_confirmation",
+        ).length,
+        activeOrders: orders.filter((item) => !isTerminalStatus(item.status)).length,
+        completedOrders: earnings.completedCount,
+        grossTotal: earnings.grossTotal,
+        estimatedNet: earnings.netTotal,
+      });
+    },
+
+    getEarningsForOwner(actorUserId: string): Result<PartnerEarningsSummary> {
+      const owned = resolveOwnedPartner(actorUserId);
+
+      if (!owned.ok) {
+        return err(owned.error);
+      }
+
+      const ordersResult = orderRepository.getAll();
+
+      if (!ordersResult.ok) {
+        return err(ordersResult.error);
+      }
+
+      return ok(
+        summarizePartnerEarnings(
+          ordersResult.value.filter(
+            (item) => item.partnerId === owned.value.partner.id,
+          ),
+        ),
+      );
+    },
+
+    updateProfile(
+      actorUserId: string,
+      input: PartnerProfileInput,
+      now: Date = new Date(),
+    ): Result<Partner> {
+      const owned = resolveOwnedPartner(actorUserId);
+
+      if (!owned.ok) {
+        return err(owned.error);
+      }
+
+      const parsed = partnerProfileInputSchema.safeParse(input);
+
+      if (!parsed.success) {
+        return err(validationError(parsed.error));
+      }
+
+      const updated: Partner = {
+        ...owned.value.partner,
+        businessName: parsed.data.businessName,
+        description: parsed.data.description,
+        address: parsed.data.address,
+        area: parsed.data.area,
+        serviceAreas: parsed.data.serviceAreas,
+        phone: parsed.data.phone,
+        operatingHours: parsed.data.operatingHours,
+        minimumWeight: parsed.data.minimumWeight,
+        deliveryFee: parsed.data.deliveryFee,
+        pickupDeliveryAvailable: parsed.data.pickupDeliveryAvailable,
+        dropoffPickupAvailable: parsed.data.dropoffPickupAvailable,
+        isOpen: parsed.data.isOpen,
+        imageUrl: parsed.data.imageUrl,
+        updatedAt: nowIso(now),
+      };
+      const result = partnerRepository.update(updated);
+
+      return result.ok ? ok(result.value) : err(result.error);
+    },
+
+    createService(actorUserId: string, input: ServiceInput): Result<LaundryService> {
+      const owned = resolveOwnedPartner(actorUserId);
+
+      if (!owned.ok) {
+        return err(owned.error);
+      }
+
+      const parsed = serviceInputSchema.safeParse(input);
+
+      if (!parsed.success) {
+        return err(validationError(parsed.error));
+      }
+
+      const service: LaundryService = {
+        id: createId("svc_"),
+        partnerId: owned.value.partner.id,
+        ...parsed.data,
+      };
+      const result = serviceRepository.create(service);
+
+      return result.ok ? ok(result.value) : err(result.error);
+    },
+
+    updateService(
+      actorUserId: string,
+      serviceId: string,
+      input: ServiceInput,
+    ): Result<LaundryService> {
+      const owned = resolveOwnedPartner(actorUserId);
+
+      if (!owned.ok) {
+        return err(owned.error);
+      }
+
+      const parsedId = serviceIdSchema.safeParse(serviceId);
+
+      if (!parsedId.success) {
+        return err(validationError(parsedId.error));
+      }
+
+      const existingResult = serviceRepository.getById(parsedId.data);
+
+      if (!existingResult.ok) {
+        return err(existingResult.error);
+      }
+
+      const existing = existingResult.value;
+
+      if (!existing || existing.partnerId !== owned.value.partner.id) {
+        return err(createError("NOT_FOUND", "Layanan tidak ditemukan."));
+      }
+
+      const parsed = serviceInputSchema.safeParse(input);
+
+      if (!parsed.success) {
+        return err(validationError(parsed.error));
+      }
+
+      const result = serviceRepository.update({
+        ...existing,
+        ...parsed.data,
+      });
+
+      return result.ok ? ok(result.value) : err(result.error);
+    },
+
+    setServiceActive(
+      actorUserId: string,
+      serviceId: string,
+      isActive: boolean,
+    ): Result<LaundryService> {
+      const owned = resolveOwnedPartner(actorUserId);
+
+      if (!owned.ok) {
+        return err(owned.error);
+      }
+
+      const parsedId = serviceIdSchema.safeParse(serviceId);
+
+      if (!parsedId.success) {
+        return err(validationError(parsedId.error));
+      }
+
+      const existingResult = serviceRepository.getById(parsedId.data);
+
+      if (!existingResult.ok) {
+        return err(existingResult.error);
+      }
+
+      const existing = existingResult.value;
+
+      if (!existing || existing.partnerId !== owned.value.partner.id) {
+        return err(createError("NOT_FOUND", "Layanan tidak ditemukan."));
+      }
+
+      const result = serviceRepository.update({ ...existing, isActive });
+
+      return result.ok ? ok(result.value) : err(result.error);
     },
   };
 }

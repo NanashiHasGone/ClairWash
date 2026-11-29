@@ -4,6 +4,7 @@ import type { User } from "@/types/entities";
 import {
   canAccessOrder,
   canAccessRole,
+  canManagePartner,
   requireAdmin,
   requireCustomer,
   requirePartner,
@@ -82,5 +83,16 @@ describe("permissions", () => {
     expect(canAccessOrder(admin, order)).toBe(true);
     expect(canAccessOrder(inactive(admin), order)).toBe(false);
     expect(canAccessOrder(null, order, customer.id)).toBe(false);
+  });
+
+  it("membatasi pengelolaan usaha kepada pemilik mitra aktif", async () => {
+    const { customer, owner, otherOwner, partner, admin } = await fixtures();
+
+    expect(canManagePartner(owner, partner)).toBe(true);
+    expect(canManagePartner(otherOwner, partner)).toBe(false);
+    expect(canManagePartner(inactive(owner), partner)).toBe(false);
+    expect(canManagePartner(customer, partner)).toBe(false);
+    expect(canManagePartner(admin, partner)).toBe(false);
+    expect(canManagePartner(owner, null)).toBe(false);
   });
 });
