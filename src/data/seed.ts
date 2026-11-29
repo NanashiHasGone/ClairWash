@@ -1,3 +1,4 @@
+import { getDemoAccount } from "@/lib/auth/demo-accounts";
 import { DEMO_PASSWORD, hashPassword } from "@/lib/auth/password";
 import { STATUS_LABELS } from "@/lib/constants/order-status";
 import { validateDataIntegrity } from "@/lib/data-integrity";
@@ -257,55 +258,23 @@ export async function buildSeedData(now: Date): Promise<ClairWashData> {
   const stamp = nowIso(now);
   const passwordHash = await hashPassword(DEMO_PASSWORD);
 
-  const rani = makeUser({
-    role: "customer",
-    fullName: "Rani Pratiwi",
-    email: "customer@clairwash.demo",
-    phone: "0812-0000-0001",
-    now: stamp,
-  });
-  const dimas = makeUser({
-    role: "customer",
-    fullName: "Dimas Saputra",
-    email: "customer2@clairwash.demo",
-    phone: "0812-0000-0002",
-    now: stamp,
-  });
-  const siti = makeUser({
-    role: "customer",
-    fullName: "Siti Maharani",
-    email: "customer3@clairwash.demo",
-    phone: "0812-0000-0003",
-    now: stamp,
-  });
-  const ownerA = makeUser({
-    role: "partner",
-    fullName: "Rizky Ananda",
-    email: "partner-a@clairwash.demo",
-    phone: "0812-0000-0004",
-    now: stamp,
-  });
-  const ownerB = makeUser({
-    role: "partner",
-    fullName: "Nadia Kusuma",
-    email: "partner-b@clairwash.demo",
-    phone: "0812-0000-0005",
-    now: stamp,
-  });
-  const ownerC = makeUser({
-    role: "partner",
-    fullName: "Farhan Maulana",
-    email: "partner-c@clairwash.demo",
-    phone: "0812-0000-0006",
-    now: stamp,
-  });
-  const admin = makeUser({
-    role: "admin",
-    fullName: "Admin ClairWash",
-    email: "admin@clairwash.demo",
-    phone: "0812-0000-0007",
-    now: stamp,
-  });
+  const demoUser = (key: Parameters<typeof getDemoAccount>[0]) => {
+    const account = getDemoAccount(key);
+    return makeUser({
+      role: account.role,
+      fullName: account.fullName,
+      email: account.email,
+      phone: account.phone,
+      now: stamp,
+    });
+  };
+  const rani = demoUser("customer");
+  const dimas = demoUser("customer2");
+  const siti = demoUser("customer3");
+  const ownerA = demoUser("partner-a");
+  const ownerB = demoUser("partner-b");
+  const ownerC = demoUser("partner-c");
+  const admin = demoUser("admin");
 
   const users = [rani, dimas, siti, ownerA, ownerB, ownerC, admin];
   const credentials = users.map((user) => makeCredentials(user, passwordHash));

@@ -16,6 +16,8 @@ export const STORAGE_KEYS = {
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];
 
+export const SESSION_KEY = "ClairWash:session";
+
 export function isClairWashKey(key: string): boolean {
   return key.startsWith(`${STORAGE_NAMESPACE}:`);
 }

@@ -4,6 +4,7 @@ import { Geist } from "next/font/google";
 import { APP_NAME } from "@/lib/constants/config";
 import { PrototypeBanner } from "@/components/layout/prototype-banner";
 import { AppProvider } from "@/providers/app-provider";
+import { SessionProvider } from "@/providers/session-provider";
 import { ToastProvider } from "@/providers/toast-provider";
 import "./globals.css";
 
@@ -23,8 +24,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="min-h-full font-sans text-body">
         <ToastProvider>
           <AppProvider>
-            <PrototypeBanner />
-            {children}
+            <SessionProvider>
+              <PrototypeBanner />
+              {children}
+            </SessionProvider>
           </AppProvider>
         </ToastProvider>
       </body>

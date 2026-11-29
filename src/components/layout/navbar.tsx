@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Menu, X } from "lucide-react";
+import { useState } from "react";
 import { buttonStyles } from "@/components/ui/button";
+import { useSession } from "@/hooks/use-session";
+import { useToast } from "@/hooks/use-toast";
 import { APP_NAME } from "@/lib/constants/config";
+import { dashboardPaths } from "@/lib/constants/dashboard-navigation";
 import type { NavigationItem } from "@/lib/constants/navigation";
 
 interface NavbarProps {
@@ -17,6 +20,22 @@ interface NavbarProps {
 export function Navbar({ publicItems, authItems }: NavbarProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, signOut } = useSession();
+  const { showToast } = useToast();
+
+  function handleLogout() {
+    const result = signOut();
+
+    if (!result.ok) {
+      showToast(result.error.message, "error");
+      return;
+    }
+
+    setIsMenuOpen(false);
+    showToast("Anda telah keluar dari akun.", "success");
+    router.replace("/");
+  }
 
   return (
     <header className="sticky top-0 z-50 border-b border-line-200 bg-white/95 backdrop-blur">
@@ -56,18 +75,35 @@ export function Navbar({ publicItems, authItems }: NavbarProps) {
         </nav>
 
         <div className="hidden items-center gap-2 md:flex">
-          <Link
-            href={authItems[0].href}
-            className={buttonStyles("ghost", "sm")}
-          >
-            {authItems[0].label}
-          </Link>
-          <Link
-            href={authItems[1].href}
-            className={buttonStyles("primary", "sm")}
-          >
-            {authItems[1].label}
-          </Link>
+          {user ? (
+            <>
+              <span className="max-w-40 truncate text-sm font-medium text-navy-900">
+                {user.fullName}
+              </span>
+              <Link
+                href={dashboardPaths[user.role]}
+                className={buttonStyles("secondary", "sm")}
+              >
+                Dashboard
+              </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className={buttonStyles("ghost", "sm")}
+              >
+                Keluar
+              </button>
+            </>
+          ) : (
+            <>
+              <Link href={authItems[0].href} className={buttonStyles("ghost", "sm")}>
+                {authItems[0].label}
+              </Link>
+              <Link href={authItems[1].href} className={buttonStyles("primary", "sm")}>
+                {authItems[1].label}
+              </Link>
+            </>
+          )}
         </div>
 
         <button
@@ -106,18 +142,37 @@ export function Navbar({ publicItems, authItems }: NavbarProps) {
               </Link>
             );
           })}
-          <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line-200 pt-4">
-            {authItems.map((item) => (
+          {user ? (
+            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line-200 pt-4">
               <Link
-                key={item.href}
-                href={item.href}
+                href={dashboardPaths[user.role]}
                 onClick={() => setIsMenuOpen(false)}
-                className={buttonStyles(item.href === authItems[1].href ? "primary" : "secondary", "sm")}
+                className={buttonStyles("primary", "sm")}
               >
-                {item.label}
+                Dashboard
               </Link>
-            ))}
-          </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className={buttonStyles("secondary", "sm")}
+              >
+                Keluar
+              </button>
+            </div>
+          ) : (
+            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line-200 pt-4">
+              {authItems.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setIsMenuOpen(false)}
+                  className={buttonStyles(item.href === authItems[1].href ? "primary" : "secondary", "sm")}
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          )}
         </nav>
       ) : null}
     </header>

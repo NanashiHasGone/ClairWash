@@ -1,5 +1,5 @@
-// TEMPORARY: registration form will replace this placeholder in Fase 3.
-import { ComingSoon } from "@/components/shared/coming-soon";
+import { Suspense } from "react";
+import { RegisterForm } from "@/components/auth/register-form";
 
 export const metadata = {
   title: "Daftar - ClairWash",
@@ -8,10 +8,8 @@ export const metadata = {
 
 export default function RegisterPage() {
   return (
-    <ComingSoon
-      title="Daftar Akun"
-      description="Di halaman ini nantinya Anda dapat membuat akun pelanggan atau mitra untuk mencoba alur lengkap ClairWash."
-      feature="pendaftaran akun"
-    />
+    <Suspense fallback={<p className="px-4 py-10 text-center text-sm text-body">Memuat formulir pendaftaran...</p>}>
+      <RegisterForm />
+    </Suspense>
   );
 }

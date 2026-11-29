@@ -127,3 +127,47 @@ Kasus uji yang dijalankan mencakup contoh baku harga, minimum berat, drop-off ta
 - Autentikasi, session per tab, RoleGuard, dan dashboard belum dibuat (Fase 4).
 - Halaman fitur, pembuatan pesanan lengkap, dan katalog laundry masih sementara/belum ada (Fase 5 ke atas).
 - Uji interaksi browser untuk event antartab dan `isReady` belum dilakukan; cakupan verifikasi Fase 9C.
+
+## Fase 4 - Autentikasi demo, session per tab, dan dashboard tiga peran (2026-11-29)
+
+### Perubahan
+
+- `src/types/entities.ts` menambah entitas `Session` (`userId`, `role`). `SESSION_KEY` (`ClairWash:session`) ditambahkan kembali ke `storage-keys.ts`.
+- `web-storage.adapter.ts` menjadi satu implementasi Web Storage dengan guard SSR, JSON rusak, dan kuota penuh; `local-storage.adapter.ts` dipakai data bisnis, `session-storage.adapter.ts` dipakai session per tab.
+- `src/lib/auth/demo-accounts.ts` menjadi sumber tunggal tujuh akun demo (3 pelanggan, 3 mitra, 1 admin) untuk seed dan panel Akses Demo; `src/data/seed.ts` tidak lagi mengulang data akun secara manual.
+- `src/schemas/auth.ts` berisi schema Zod login dan registrasi pelanggan; `src/lib/auth/permissions.ts` berisi `requireCustomer`, `requirePartner`, `requireAdmin`, `canAccessRole`, dan `canAccessOrder`.
+- `src/services/auth.service.ts` menyediakan `login`, `logout`, `registerCustomer`, dan `getCurrentUser` dengan `Result`; kata sandi diverifikasi sebagai hash SHA-256, session hanya menyimpan `userId` dan `role`, registrasi customer menyimpan user + credentials di repository.
+- `src/providers/session-provider.tsx`, `src/hooks/use-session.ts`, dan `src/hooks/use-app.ts` menginisialisasi session setelah seed siap (`isReady`) serta menyediakan `signIn`, `signOut`, dan `signUp`; provider dipasang di root layout di dalam `AppProvider`.
+- `src/lib/auth/role-guard.tsx` membatasi halaman per peran, mengarahkan pengguna tanpa session ke `/login?next=...`, dan pengguna dengan peran salah ke dashboard mereka disertai toast penolakan.
+- `/login` dan `/register` tidak lagi `TEMPORARY`: formulir React Hook Form + Zod, toast, validasi inline, tombol Akses Demo langsung, dan redirect aman ke `?next=` atau dashboard peran.
+- Navbar publik menampilkan nama pengguna, tautan Dashboard, dan tombol Keluar bila session ada; menu mobile mengikuti status yang sama.
+- `DashboardShell`, `dashboard-navigation.ts`, `roles.ts`, `text-input.tsx`, dan `dashboard-overview.tsx` membentuk kerangka dashboard responsif: sidebar desktop, bottom nav maksimal lima item plus "Lainnya", dan logout fungsional.
+- Layout beserta halaman `/dashboard` tersedia untuk `/customer`, `/partner`, dan `/admin`. Sebelas menu dashboard lain masih `TEMPORARY` memakai `ComingSoon` dengan tombol kembali ke dashboard masing-masing; `/laundry` tetap `TEMPORARY`.
+- `ComingSoon` menerima `backHref` dan `backLabel` supaya tombol kembali relevan di dalam dashboard.
+
+### Verifikasi tooling
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 13 file test, 48 test lulus (Vitest 5.1.2) |
+| `npm run build` | Berhasil; 25 rute statis termasuk 3 dashboard dan halaman auth |
+| `npm run dev` | HTTP 200 untuk 18 rute yang di-smoke; tidak ada error validasi instant navigation |
+
+Test auth mencakup: tujuh akun demo login ke peran benar, kata sandi salah ditolak, email huruf besar diterima, akun nonaktif ditolak dengan pesan jelas, registrasi customer tersimpan dan dapat login ulang, email duplikat ditolak, logout menghapus session tanpa menghapus pesanan, `getCurrentUser` membaca session dari adapter, kata sandi tersimpan sebagai hash 64 karakter heksadesimal. Test permissions mencakup penerimaan/penolakan tiap peran dan batas akses pesanan customer, mitra, dan admin.
+
+### Keputusan teknis
+
+1. `Session` memakai antarmuka `StorageAdapter` yang sama dengan data bisnis, sehingga `createAuthService(container, sessionAdapter)` dapat diuji dengan adapter memory tanpa browser. Singleton default memakai `sessionStorageAdapter`.
+2. `RoleGuard` sengaja menahan segmen sampai session client-side selesai. Next.js 16 memberi insight instant navigation untuk segmen tersebut, sehingga `instant = false` dipasang pada layout dan halaman terjangkunguard. Karena `instant` dilarang pada Client Component, konten dashboard diekstrak ke komponen client di bawah halaman server.
+3. Daftar akun demo punya satu sumber kebenaran untuk seed dan tombol login cepat, mencegah perbedaan email atau nama antarpermukaan.
+4. Guard ini adalah simulasi browser untuk prototype; produksi wajib memeriksa izin dan kredensial di server. Hal ini dicatat di dokumentasi dan tidak dijadikan pengaman nyata.
+5. Tidak ada dependency baru. Kata sandi tidak pernah disimpan mentah, dan session sengaja memakai `sessionStorage` agar dua tab dapat memakai peran berbeda tanpa sinkronisasi antartab.
+6. `canAccessOrder` disiapkan sebagai fungsi izin murni dan diuji di Fase 4; pemakaiannya pada halaman detail/daftar pesanan menjadi cakupan Fase 5.
+
+### Masalah tersisa
+
+- Uji klik interaktif di browser (login per tombol demo, redirect guard, refresh mempertahankan session, dua tab dengan peran berbeda, logout dari navbar) belum otomatis; cần diverifikasi manual pada Fase 9C atau dengan tooling browser yang disetujui.
+- Uji tampilan responsif 360/768/1280 px belum otomatis; cakupan Fase 9C.
+- `/laundry` dan sebelas menu dashboard tetap `TEMPORARY` dan wajib diganti sebelum Fase 9 selesai.

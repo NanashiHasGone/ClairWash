@@ -194,6 +194,11 @@ export interface AppMeta {
   orderCounter: number;
 }
 
+export interface Session {
+  userId: string;
+  role: Role;
+}
+
 export interface ClairWashData {
   users: User[];
   credentials: Credentials[];

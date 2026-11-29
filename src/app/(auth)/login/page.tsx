@@ -1,5 +1,5 @@
-// TEMPORARY: login form will replace this placeholder in Fase 3.
-import { ComingSoon } from "@/components/shared/coming-soon";
+import { Suspense } from "react";
+import { LoginForm } from "@/components/auth/login-form";
 
 export const metadata = {
   title: "Masuk - ClairWash",
@@ -8,10 +8,8 @@ export const metadata = {
 
 export default function LoginPage() {
   return (
-    <ComingSoon
-      title="Masuk ke ClairWash"
-      description="Di halaman ini nantinya pelanggan, mitra, dan administrator dapat masuk menggunakan akun demo yang disediakan."
-      feature="halaman masuk"
-    />
+    <Suspense fallback={<p className="px-4 py-10 text-center text-sm text-body">Memuat formulir masuk...</p>}>
+      <LoginForm />
+    </Suspense>
   );
 }

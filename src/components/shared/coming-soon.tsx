@@ -9,9 +9,17 @@ interface ComingSoonProps {
   title: string;
   description: string;
   feature: string;
+  backHref?: string;
+  backLabel?: string;
 }
 
-export function ComingSoon({ title, description, feature }: ComingSoonProps) {
+export function ComingSoon({
+  title,
+  description,
+  feature,
+  backHref = "/",
+  backLabel = "Kembali ke Beranda",
+}: ComingSoonProps) {
   return (
     <section className="mx-auto max-w-3xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
       <Card className="px-6 py-12 text-center sm:px-12">
@@ -32,8 +40,8 @@ export function ComingSoon({ title, description, feature }: ComingSoonProps) {
           ini, jelajahi alur layanan yang sudah tersedia.
         </p>
         <div className="mt-8">
-          <Link href="/" className={buttonStyles("primary")}>
-            Kembali ke Beranda
+          <Link href={backHref} className={buttonStyles("primary")}>
+            {backLabel}
           </Link>
         </div>
       </Card>
