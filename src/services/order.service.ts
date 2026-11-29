@@ -1,13 +1,51 @@
+import type { ZodError } from "zod";
+import { validateDataIntegrity } from "@/lib/data-integrity";
 import {
   canTransition,
   isTerminalStatus,
   type OrderActor,
 } from "@/lib/constants/order-status";
-import { createError } from "@/lib/errors";
-import { nowIso } from "@/lib/utils/date";
-import { createId } from "@/lib/utils/id";
+import { createError, type AppError } from "@/lib/errors";
 import { err, ok, type Result } from "@/lib/result";
-import type { Order, OrderStatus, OrderStatusHistory } from "@/types/entities";
+import {
+  jakartaClock,
+  jakartaParts,
+  nowIso,
+} from "@/lib/utils/date";
+import { createId } from "@/lib/utils/id";
+import {
+  createOrderInputSchema,
+  type CreateOrderInput as CreateOrderSchemaInput,
+} from "@/schemas/order";
+import type {
+  ClairWashData,
+  Notification,
+  Order,
+  OrderStatus,
+  OrderStatusHistory,
+  Payment,
+  PickupAddress,
+} from "@/types/entities";
+import { createDefaultContainer, type ServiceContainer } from "./container";
+import { createInitialPayment } from "./payment.service";
+import { calculatePrice } from "./pricing.service";
+
+export type CreateOrderInput = CreateOrderSchemaInput & { now?: Date };
+
+export interface CreateOrderResult {
+  order: Order;
+  payment: Payment;
+  history: OrderStatusHistory;
+  notification: Notification;
+}
+
+export interface OrderService {
+  createOrder(input: CreateOrderInput): Result<CreateOrderResult>;
+  getOrderForCustomer(
+    orderId: string,
+    customerId: string,
+  ): Result<Order | null>;
+}
 
 export interface TransitionOrderInput {
   order: Order;
@@ -21,6 +59,464 @@ export interface TransitionOrderInput {
 export interface TransitionOrderResult {
   order: Order;
   history: OrderStatusHistory;
+}
+
+function validationError(error: ZodError): AppError {
+  return createError(
+    "VALIDATION_FAILED",
+    error.issues[0]?.message ?? "Data pesanan tidak valid.",
+  );
+}
+
+function collectData(container: ServiceContainer): Result<ClairWashData, AppError> {
+  const users = container.repositories.users.getAll();
+  if (!users.ok) {
+    return err(users.error);
+  }
+
+  const credentials = container.repositories.credentials.getAll();
+  if (!credentials.ok) {
+    return err(credentials.error);
+  }
+
+  const partners = container.repositories.partners.getAll();
+  if (!partners.ok) {
+    return err(partners.error);
+  }
+
+  const services = container.repositories.services.getAll();
+  if (!services.ok) {
+    return err(services.error);
+  }
+
+  const addresses = container.repositories.addresses.getAll();
+  if (!addresses.ok) {
+    return err(addresses.error);
+  }
+
+  const orders = container.repositories.orders.getAll();
+  if (!orders.ok) {
+    return err(orders.error);
+  }
+
+  const orderHistory = container.repositories.orderHistory.getAll();
+  if (!orderHistory.ok) {
+    return err(orderHistory.error);
+  }
+
+  const payments = container.repositories.payments.getAll();
+  if (!payments.ok) {
+    return err(payments.error);
+  }
+
+  const notifications = container.repositories.notifications.getAll();
+  if (!notifications.ok) {
+    return err(notifications.error);
+  }
+
+  const settingsList = container.repositories.settings.getAll();
+  if (!settingsList.ok) {
+    return err(settingsList.error);
+  }
+  const settings = settingsList.value[0];
+  if (!settings) {
+    return err(createError("NOT_FOUND", "Pengaturan platform tidak ditemukan."));
+  }
+
+  const metaList = container.repositories.meta.getAll();
+  if (!metaList.ok) {
+    return err(metaList.error);
+  }
+  const meta = metaList.value[0];
+  if (!meta) {
+    return err(createError("NOT_FOUND", "Data meta tidak ditemukan."));
+  }
+
+  return ok({
+    users: users.value,
+    credentials: credentials.value,
+    partners: partners.value,
+    services: services.value,
+    addresses: addresses.value,
+    orders: orders.value,
+    orderHistory: orderHistory.value,
+    payments: payments.value,
+    notifications: notifications.value,
+    settings,
+    meta,
+  });
+}
+
+function pad(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function buildOrderCode(counter: number, timestamp: string): string {
+  const parts = jakartaParts(new Date(timestamp));
+  const date = `${parts.year}${pad(parts.month)}${pad(parts.day)}`;
+  return `CW-${date}-${String(counter).padStart(4, "0")}`;
+}
+
+function parseClock(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(value.trim());
+
+  if (!match) {
+    return null;
+  }
+
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+
+  if (hour > 23 || minute > 59) {
+    return null;
+  }
+
+  return hour * 60 + minute;
+}
+
+function trimmed(value: string | undefined): string | undefined {
+  const result = value?.trim();
+  return result ? result : undefined;
+}
+
+export function createOrder(
+  input: CreateOrderInput,
+  container: ServiceContainer = createDefaultContainer(),
+): Result<CreateOrderResult> {
+  const { now, ...rawInput } = input;
+  const parsed = createOrderInputSchema.safeParse(rawInput);
+
+  if (!parsed.success) {
+    return err(validationError(parsed.error));
+  }
+
+  if (now && Number.isNaN(now.getTime())) {
+    return err(createError("VALIDATION_FAILED", "Waktu pembuatan tidak valid."));
+  }
+
+  const data = parsed.data;
+  const timestamp = nowIso(now);
+  const timestampDate = new Date(timestamp);
+  const dataResult = collectData(container);
+
+  if (!dataResult.ok) {
+    return err(dataResult.error);
+  }
+
+  const store = dataResult.value;
+  const customer = store.users.find((item) => item.id === data.customerId);
+
+  if (!customer || customer.role !== "customer" || customer.status !== "active") {
+    return err(
+      createError(
+        "FORBIDDEN",
+        "Hanya pelanggan aktif yang dapat membuat pesanan.",
+      ),
+    );
+  }
+
+  const partner = store.partners.find((item) => item.id === data.partnerId);
+
+  if (!partner) {
+    return err(createError("NOT_FOUND", "Mitra tidak ditemukan."));
+  }
+
+  if (!partner.isActive) {
+    return err(
+      createError("VALIDATION_FAILED", "Mitra ini tidak aktif dan tidak dapat dipesan."),
+    );
+  }
+
+  if (!partner.isOpen) {
+    return err(
+      createError("VALIDATION_FAILED", "Mitra sedang tutup dan tidak menerima pesanan."),
+    );
+  }
+
+  const service = store.services.find((item) => item.id === data.serviceId);
+
+  if (!service || service.partnerId !== partner.id) {
+    return err(
+      createError("VALIDATION_FAILED", "Layanan tidak cocok atau bukan milik mitra ini."),
+    );
+  }
+
+  if (!service.isActive) {
+    return err(
+      createError("VALIDATION_FAILED", "Layanan ini tidak aktif dan tidak dapat dipesan."),
+    );
+  }
+
+  const owner = store.users.find((item) => item.id === partner.ownerId);
+
+  if (!owner || owner.role !== "partner") {
+    return err(
+      createError("DATA_INTEGRITY", "Mitra tidak memiliki pemilik yang sah."),
+    );
+  }
+
+  const pickupAvailable =
+    data.fulfillmentMethod === "pickup_delivery"
+      ? partner.pickupDeliveryAvailable
+      : partner.dropoffPickupAvailable;
+
+  if (!pickupAvailable) {
+    return err(
+      createError(
+        "VALIDATION_FAILED",
+        data.fulfillmentMethod === "pickup_delivery"
+          ? "Mitra ini tidak menyediakan layanan antar-jemput."
+          : "Mitra ini tidak menyediakan drop-off dan ambil.",
+      ),
+    );
+  }
+
+  if (data.estimatedWeightKg < partner.minimumWeight) {
+    return err(
+      createError(
+        "VALIDATION_FAILED",
+        `Berat estimasi minimal ${partner.minimumWeight} kg untuk mitra ini.`,
+      ),
+    );
+  }
+
+  let pickupAddress: PickupAddress | undefined;
+  let scheduledAt: string | undefined;
+
+  if (data.fulfillmentMethod === "pickup_delivery") {
+    if (data.addressId && data.pickupAddress) {
+      return err(
+        createError(
+          "VALIDATION_FAILED",
+          "Pilih salah satu antara alamat tersimpan atau alamat baru.",
+        ),
+      );
+    }
+
+    if (data.addressId) {
+      const address = store.addresses.find(
+        (item) => item.id === data.addressId,
+      );
+
+      if (!address) {
+        return err(createError("NOT_FOUND", "Alamat tidak ditemukan."));
+      }
+
+      if (address.customerId !== customer.id) {
+        return err(
+          createError("FORBIDDEN", "Alamat tersebut bukan milik pelanggan ini."),
+        );
+      }
+
+      pickupAddress = {
+        recipientName: address.recipientName,
+        phone: address.phone,
+        fullAddress: address.fullAddress,
+        ...(trimmed(address.notes) ? { notes: trimmed(address.notes) } : {}),
+      };
+    } else if (data.pickupAddress) {
+      pickupAddress = {
+        recipientName: data.pickupAddress.recipientName,
+        phone: data.pickupAddress.phone,
+        fullAddress: data.pickupAddress.fullAddress,
+        ...(trimmed(data.pickupAddress.notes)
+          ? { notes: trimmed(data.pickupAddress.notes) }
+          : {}),
+      };
+    } else {
+      return err(
+        createError("VALIDATION_FAILED", "Alamat penjemputan wajib diisi."),
+      );
+    }
+
+    const parsedSchedule = data.scheduledAt ? new Date(data.scheduledAt) : null;
+
+    if (!parsedSchedule || Number.isNaN(parsedSchedule.getTime())) {
+      return err(
+        createError("VALIDATION_FAILED", "Jadwal penjemputan tidak valid."),
+      );
+    }
+
+    if (parsedSchedule.getTime() < timestampDate.getTime()) {
+      return err(
+        createError("VALIDATION_FAILED", "Jadwal penjemputan tidak boleh masa lalu."),
+      );
+    }
+
+    const openMinutes = parseClock(partner.operatingHours.open);
+    const closeMinutes = parseClock(partner.operatingHours.close);
+
+    if (openMinutes === null || closeMinutes === null) {
+      return err(
+        createError("DATA_INTEGRITY", "Jam operasional mitra tidak valid."),
+      );
+    }
+
+    const clock = jakartaClock(parsedSchedule);
+    const scheduleMinutes = clock.hour * 60 + clock.minute;
+
+    if (scheduleMinutes < openMinutes || scheduleMinutes >= closeMinutes) {
+      return err(
+        createError(
+          "VALIDATION_FAILED",
+          "Jadwal penjemputan berada di luar jam operasional mitra.",
+        ),
+      );
+    }
+
+    scheduledAt = parsedSchedule.toISOString();
+  }
+
+  const price = calculatePrice({
+    pricePerKg: service.pricePerKg,
+    minimumChargeKg: service.minimumChargeKg,
+    estimatedWeightKg: data.estimatedWeightKg,
+    fulfillmentMethod: data.fulfillmentMethod,
+    deliveryFee: partner.deliveryFee,
+    commissionRate: store.settings.commissionRate,
+  });
+
+  let counter = Math.max(
+    store.meta.orderCounter + 1,
+    store.orders.length + 1,
+  );
+  let orderCode = buildOrderCode(counter, timestamp);
+
+  while (store.orders.some((item) => item.orderCode === orderCode)) {
+    counter += 1;
+    orderCode = buildOrderCode(counter, timestamp);
+  }
+
+  const orderId = createId("ord_");
+  const payment = createInitialPayment(
+    {
+      id: orderId,
+      orderCode,
+      totalPrice: price.totalPrice,
+      paymentMethod: data.paymentMethod,
+    },
+    timestampDate,
+  );
+  const orderNotes = trimmed(data.notes);
+  const order: Order = {
+    id: orderId,
+    orderCode,
+    customerId: customer.id,
+    partnerId: partner.id,
+    serviceId: service.id,
+    customerNameSnapshot: customer.fullName,
+    customerPhoneSnapshot: customer.phone,
+    partnerNameSnapshot: partner.businessName,
+    serviceNameSnapshot: service.name,
+    serviceTypeSnapshot: service.type,
+    pricePerKgSnapshot: service.pricePerKg,
+    minimumChargeKgSnapshot: service.minimumChargeKg,
+    commissionRateSnapshot: store.settings.commissionRate,
+    estimatedWeightKg: data.estimatedWeightKg,
+    billableWeightKg: price.billableWeightKg,
+    fulfillmentMethod: data.fulfillmentMethod,
+    ...(pickupAddress ? { pickupAddress } : {}),
+    ...(scheduledAt ? { scheduledAt } : {}),
+    laundrySubtotal: price.laundrySubtotal,
+    deliveryFee: price.deliveryFee,
+    totalPrice: price.totalPrice,
+    commissionAmount: price.commissionAmount,
+    partnerNetAmount: price.partnerNetAmount,
+    paymentMethod: data.paymentMethod,
+    paymentStatus: payment.status,
+    status: "pending_partner_confirmation",
+    ...(orderNotes ? { notes: orderNotes } : {}),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+
+  const history: OrderStatusHistory = {
+    id: createId("hst_"),
+    orderId: order.id,
+    previousStatus: null,
+    newStatus: "pending_partner_confirmation",
+    changedBy: "system",
+    createdAt: timestamp,
+  };
+
+  const notification: Notification = {
+    id: createId("ntf_"),
+    userId: owner.id,
+    orderId: order.id,
+    message: `Pesanan ${orderCode} berhasil dibuat dan menunggu konfirmasi ${partner.businessName}.`,
+    createdAt: timestamp,
+  };
+
+  const nextData: ClairWashData = {
+    ...store,
+    orders: [...store.orders, order],
+    orderHistory: [...store.orderHistory, history],
+    payments: [...store.payments, payment],
+    notifications: [...store.notifications, notification],
+    meta: { ...store.meta, orderCounter: counter },
+  };
+  const integrity = validateDataIntegrity(nextData);
+
+  if (!integrity.ok) {
+    return err(
+      createError(
+        "DATA_INTEGRITY",
+        integrity.error[0]?.message ?? "Data pesanan tidak konsisten.",
+      ),
+    );
+  }
+
+  const writes: Result<unknown, AppError>[] = [
+    container.repositories.orders.create(order),
+    container.repositories.orderHistory.create(history),
+    container.repositories.payments.create(payment),
+    container.repositories.notifications.create(notification),
+    container.repositories.meta.update(nextData.meta),
+  ];
+
+  for (const write of writes) {
+    if (!write.ok) {
+      return err(write.error);
+    }
+  }
+
+  return ok({ order, payment, history, notification });
+}
+
+export function getOrderForCustomer(
+  orderId: string,
+  customerId: string,
+  container: ServiceContainer = createDefaultContainer(),
+): Result<Order | null> {
+  if (!orderId.trim() || !customerId.trim()) {
+    return err(
+      createError("VALIDATION_FAILED", "Id pesanan atau pelanggan tidak valid."),
+    );
+  }
+
+  const result = container.repositories.orders.getById(orderId.trim());
+
+  if (!result.ok) {
+    return err(result.error);
+  }
+
+  const order = result.value;
+
+  if (!order || order.customerId !== customerId.trim()) {
+    return ok(null);
+  }
+
+  return ok(order);
+}
+
+export function createOrderService(
+  container: ServiceContainer = createDefaultContainer(),
+): OrderService {
+  return {
+    createOrder: (input: CreateOrderInput) => createOrder(input, container),
+    getOrderForCustomer: (orderId: string, customerId: string) =>
+      getOrderForCustomer(orderId, customerId, container),
+  };
 }
 
 export function applyOrderTransition(

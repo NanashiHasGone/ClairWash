@@ -46,6 +46,24 @@ export const STATUS_LABELS: Record<OrderStatus, string> = {
   cancelled: "Dibatalkan",
 };
 
+export const STATUS_TONES: Record<OrderStatus, StatusTone> = {
+  pending_partner_confirmation: "waiting",
+  confirmed: "confirmed",
+  awaiting_pickup: "waiting",
+  picked_up: "processing",
+  awaiting_customer_dropoff: "waiting",
+  received_at_partner: "confirmed",
+  washing: "processing",
+  drying: "processing",
+  ironing: "processing",
+  ready: "ready",
+  out_for_delivery: "processing",
+  awaiting_customer_pickup: "ready",
+  completed: "completed",
+  rejected: "rejected",
+  cancelled: "rejected",
+};
+
 const transitionTable: Record<
   OrderStatus,
   (context: TransitionContext) => OrderStatus[]

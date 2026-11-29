@@ -1,4 +1,8 @@
-import type { FulfillmentMethod, ServiceType } from "@/types/entities";
+import type {
+  FulfillmentMethod,
+  PaymentMethod,
+  ServiceType,
+} from "@/types/entities";
 
 export const SERVICE_TYPE_LABELS: Record<ServiceType, string> = {
   wash_only: "Cuci Saja",
@@ -9,6 +13,11 @@ export const SERVICE_TYPE_LABELS: Record<ServiceType, string> = {
 export const FULFILLMENT_METHOD_LABELS: Record<FulfillmentMethod, string> = {
   pickup_delivery: "Antar-jemput",
   dropoff_pickup: "Drop-off & ambil",
+};
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: "Tunai saat pesanan selesai",
+  digital_simulated: "Pembayaran digital (simulasi)",
 };
 
 export const PRICE_BAND_IDS = ["under_5000", "5000_7000", "above_7000"] as const;

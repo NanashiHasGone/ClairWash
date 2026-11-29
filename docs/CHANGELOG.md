@@ -212,3 +212,48 @@ Skenario browser yang diuji: harga mulai A/B/C, pencarian, empat filter, empty s
 - `/customer/checkout` masih `TEMPORARY` dan akan diganti pada Fase 5B.
 - Sebelas menu dashboard lain masih menunggu fase masing-masing.
 - Next.js dev sesekali mencetak petunjuk LCP untuk kartu mitra yang bukan kartu pertama setelah filter diterapkan; ini adalah saran performa, bukan error konsol dan tidak memengaruhi fungsi.
+
+## Fase 5B - Pesanan dan checkout (2026-11-29)
+
+### Perubahan
+
+- Test ditulis lebih dulu (merah) untuk `createOrder`, pembayaran, alamat, pengaturan, schema order, dan parser tanggal; baru kemudian implementasi hingga hijau.
+- `src/schemas/order.ts` memuat schema formulir checkout dan input `createOrder`. Angka harga yang dikirim klien dibuang oleh schema, dan validasi alamat/jadwal dipusatkan di sini.
+- `src/services/order.service.ts` menyediakan `createOrder`, `createOrderService`, dan `getOrderForCustomer`. Service melakukan validasi mitra aktif/buka, layanan aktif dan kepemilikan, metode penyerahan, berat minimal, alamat kepemilikan, jadwal masa lalu dan jam operasional (`open` termasuk, `close` tidak termasuk), menghitung ulang seluruh angka lewat `pricing.service`, menyimpan snapshot lengkap, membuat kode pesanan dari `orderCounter`, `Payment` awal, `OrderStatusHistory` pertama `null → pending_partner_confirmation`, dan `Notification` untuk pemilik mitra. `validateDataIntegrity` dijalankan pada data gabungan sebelum write; repository memancarkan event `data-changed`.
+- `src/services/payment.service.ts` mencatat payment awal `unpaid` untuk tunai dan digital serta menyediakan simulasi digital tanpa form kartu/PIN/CVV. Simulasi menyimpan status `paid`, `reference`, `paidAt`, dan `recordedBy`, lalu memperbarui `paymentStatus` pesanan.
+- `src/services/address.service.ts` dan `src/services/settings.service.ts` menyediakan daftar alamat milik pelanggan dan tarif komisi platform untuk checkout.
+- `src/hooks/use-checkout.ts` membungkus seluruh service di atas dengan `useApp().isReady`, `useRepositoryQuery`, skeleton, error, dan retry; UI tidak menyentuh storage atau repository.
+- `/customer/checkout` tidak lagi `TEMPORARY`: stepper tiga langkah (layanan dan berat, penyerahan/alamat/jadwal/catatan, pembayaran dan konfirmasi) memakai React Hook Form + Zod. Berat menerima koma atau titik, alamat tersimpan dibaca dari repository atau dapat ditulis baru, jadwal memakai `datetime-local` yang diubah ke ISO Asia/Jakarta, dan error inline spesifik ditampilkan per field.
+- `PriceSummary` memakai `pricing.service` secara langsung dan menampilkan berat tagihan, subtotal, ongkir, dan total; versi ringkas muncul di atas tombol pada mobile.
+- `/customer/checkout/confirmation` menampilkan kode pesanan, status, rincian harga, komisi/bersih mitra, tombol simulasi pembayaran digital, dan tombol Lihat Pesanan. Simulasi serta refresh mempertahankan data dari localStorage.
+- Tombol "Pilih Layanan" dan "Pesan Sekarang" di detail mitra kini membuka checkout nyata dengan parameter `partner` dan `service`.
+- Primitive `src/components/ui/textarea.tsx` ditambahkan dan dipakai form checkout. `STATUS_TONES` ditambahkan ke konstanta status agar badge memakai satu sumber tone.
+- `/customer/orders/[orderId]` sengaja dibuat sebagai halaman sementara berpenanda `TEMPORARY`, akan diganti pada Fase 5C.
+
+### Verifikasi tooling
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 18 file test, 98 test lulus (37 test baru/diperluas untuk Fase 5B) |
+| `npm run build` | Berhasil; 32 rute, termasuk `/customer/checkout/confirmation` dan `/customer/orders/[orderId]` sebagai Partial Prerender |
+| Uji browser Edge headless lewat CDP | 12 skenario lulus, 0 error konsol |
+
+Skenario browser yang diuji: login customer, checkout dari detail mitra, berat `3,4` menghasilkan `Rp28.000 + Rp10.000 = Rp38.000` dengan berat tagihan 4 kg, error inline berat bukan angka, alamat tersimpan dan jadwal H+1 10:00, pembuatan pesanan dengan komisi `Rp2.800` dan bersih `Rp25.200`, isi localStorage (order, payment, history, notification, `orderCounter = 6`), simulasi pembayaran digital hingga `paid` dan `SIM-0006`, ketahanan setelah refresh, tombol Lihat Pesanan ke halaman sementara, drop-off tanpa ongkir, mitra C tanpa antar-jemput, empty state, serta tanpa overflow horizontal pada 360/768/1280 px.
+
+### Keputusan teknis
+
+1. Input `createOrder` tidak menerima angka harga; schema Zod membuang properti tambahan dan service menjadi satu-satunya tempat perhitungan grosir Pesanan. Harga hanya dihitung di `pricing.service.ts`, status hanya di `order-status.ts` dan `order.service.ts`.
+2. Waktu `datetime-local` dianggap sebagai jam Asia/Jakarta, dikonversi ke ISO UTC oleh `parseJakartaDateTimeInput`; validasi jam operasional memakai jam Jakarta dengan batas `open` termasuk dan `close` tidak termasuk.
+3. Payment awal tetap `unpaid` untuk dua metode. Simulasi digital hanya mengubah data pembayaran dan `paymentStatus`, tidak mengubah status pesanan, karena konfirmasi mitra masih menjadi langkah berikutnya.
+4. `createOrder` menerima container opsional agar test memakai adapter memory; produksi memakai container default localStorage. Event perubahan data dipancarkan otomatis oleh repository, sehingga hook checkout langsung memperbarui tampilan.
+5. Halaman checkout dan konfirmasi memakai `instant = false` dan komponen client di bawah Suspense karena `useSearchParams` serta session dibaca di browser, sesuai panduan Next.js 16. Halaman detail pesanan sementara juga memakai `instant = false` dan `await params`.
+6. Tidak ada dependency baru. Komponen tidak menyimpan data bisnis statis; seluruh daftar berasal dari repository lewat hook dan service.
+7. `validateDataIntegrity` saat ini membandingkan snapshot historis dengan tarif layanan aktif; aturan ini perlu disesuaikan sebelum harga layanan diubah di masa depan. Untuk 5B, test memastikan snapshot tidak berubah walau harga dan komisi diubah setelah pesanan dibuat.
+
+### Masalah tersisa
+
+- `/customer/orders/[orderId]` masih `TEMPORARY` dan wajib diganti pada Fase 5C.
+- Daftar dan aksi pesanan customer, konfirmasi/penolakan mitra, serta pengelolaan layanan dan pengaturan admin masih menunggu fase masing-masing.
+- `createOrder` melakukan beberapa write repository tanpa transaksi; bila salah satu write gagal, write sebelumnya tidak digulung. Ini menjadi bahan keputusan saat migrasi ke backend nyata.

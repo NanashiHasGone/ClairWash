@@ -65,6 +65,10 @@ export function PartnerDetail({ partnerId }: { partnerId: string }) {
 
   const { partner, services } = data;
   const rating = partner.ratingDummy.toFixed(1).replace(".", ",");
+  const firstService = services[0];
+  const orderHref = firstService
+    ? `/customer/checkout?${new URLSearchParams({ partner: partner.id, service: firstService.id }).toString()}`
+    : null;
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
@@ -193,20 +197,24 @@ export function PartnerDetail({ partnerId }: { partnerId: string }) {
                   </dd>
                 </div>
               </dl>
-              {/* TEMPORARY: the Pesan action points to a checkout placeholder until Fase 5B. */}
               <div className="mt-6">
-                <a
-                  href="#layanan"
-                  aria-disabled={!partner.isOpen}
-                  className={`${buttonStyles("primary")} w-full ${partner.isOpen ? "" : "pointer-events-none opacity-60"}`}
-                >
-                  Pesan Sekarang
-                </a>
-                {!partner.isOpen ? (
-                  <p className="mt-2 text-xs text-body">
-                    Tombol pesanan nonaktif karena mitra sedang tutup.
+                {orderHref && partner.isOpen ? (
+                  <Link href={orderHref} className={`${buttonStyles("primary")} w-full`}>
+                    Pesan Sekarang
+                  </Link>
+                ) : !partner.isOpen ? (
+                  <a
+                    href="#layanan"
+                    aria-disabled="true"
+                    className={`${buttonStyles("primary")} w-full pointer-events-none opacity-60`}
+                  >
+                    Pesan Sekarang
+                  </a>
+                ) : (
+                  <p className="rounded-control bg-surface-50 p-3 text-xs text-body">
+                    Belum ada layanan aktif yang dapat dipesan dari mitra ini.
                   </p>
-                ) : null}
+                )}
               </div>
             </CardContent>
           </Card>

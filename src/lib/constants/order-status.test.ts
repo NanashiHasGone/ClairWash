@@ -4,6 +4,7 @@ import {
   getAllowedTransitions,
   isTerminalStatus,
   STATUS_LABELS,
+  STATUS_TONES,
   TERMINAL_STATUSES,
   type OrderActor,
 } from "./order-status";
@@ -104,6 +105,12 @@ describe("order status table", () => {
     for (const status of ORDER_STATUSES) {
       expect(STATUS_LABELS[status].length).toBeGreaterThan(0);
       expect(STATUS_LABELS[status]).not.toMatch(/^[a-z_]+$/);
+    }
+  });
+
+  it("memetakan warna badge untuk semua status", () => {
+    for (const status of ORDER_STATUSES) {
+      expect(STATUS_TONES[status]).toBeTruthy();
     }
   });
 });

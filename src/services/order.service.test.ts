@@ -1,10 +1,131 @@
 import { describe, expect, it } from "vitest";
-import { buildSeedData } from "@/data/seed";
-import { applyOrderTransition } from "./order.service";
+import { buildSeedData, seedIfNeeded } from "@/data/seed";
+import { validateDataIntegrity } from "@/lib/data-integrity";
+import { createError, type AppError } from "@/lib/errors";
+import { err, type Result } from "@/lib/result";
+import { createMemoryStorageAdapter } from "@/lib/storage/memory-storage.adapter";
+import { jakartaIso, jakartaParts } from "@/lib/utils/date";
+import type {
+  ClairWashData,
+  LaundryService,
+  Order,
+  Partner,
+  User,
+} from "@/types/entities";
+import { createContainer, type ServiceContainer } from "./container";
+import {
+  applyOrderTransition,
+  createOrder,
+  getOrderForCustomer,
+  type CreateOrderInput,
+  type CreateOrderResult,
+} from "./order.service";
 
 const seedTime = new Date("2026-11-29T09:00:00.000Z");
 
-async function pendingOrder() {
+function unwrap<T>(result: Result<T, AppError>): T {
+  if (!result.ok) {
+    throw new Error(result.error.message);
+  }
+  return result.value;
+}
+
+async function setup(): Promise<ServiceContainer> {
+  const container = createContainer(createMemoryStorageAdapter());
+  unwrap(await seedIfNeeded(container, { now: seedTime }));
+  return container;
+}
+
+function findUser(container: ServiceContainer, email: string): User {
+  const user = unwrap(container.repositories.users.getAll()).find(
+    (item) => item.email === email,
+  );
+  if (!user) {
+    throw new Error(`Pengguna ${email} tidak ditemukan.`);
+  }
+  return user;
+}
+
+function findPartner(container: ServiceContainer, name: string): Partner {
+  const partner = unwrap(container.repositories.partners.getAll()).find(
+    (item) => item.businessName === name,
+  );
+  if (!partner) {
+    throw new Error(`Mitra ${name} tidak ditemukan.`);
+  }
+  return partner;
+}
+
+function findService(
+  container: ServiceContainer,
+  partnerId: string,
+  name: string,
+): LaundryService {
+  const service = unwrap(container.repositories.services.getAll()).find(
+    (item) => item.partnerId === partnerId && item.name === name,
+  );
+  if (!service) {
+    throw new Error(`Layanan ${name} tidak ditemukan.`);
+  }
+  return service;
+}
+
+function baseInput(container: ServiceContainer): CreateOrderInput {
+  const customer = findUser(container, "customer@clairwash.demo");
+  const partner = findPartner(container, "Segar Laundry Kampus");
+  const service = findService(container, partner.id, "Wash and Iron");
+  const address = unwrap(container.repositories.addresses.getAll()).find(
+    (item) => item.customerId === customer.id,
+  );
+
+  if (!address) {
+    throw new Error("Alamat Rani tidak ditemukan.");
+  }
+
+  return {
+    customerId: customer.id,
+    partnerId: partner.id,
+    serviceId: service.id,
+    estimatedWeightKg: 3.4,
+    fulfillmentMethod: "pickup_delivery",
+    addressId: address.id,
+    scheduledAt: jakartaIso(jakartaParts(seedTime), 1, 10),
+    paymentMethod: "digital_simulated",
+    notes: "Catatan uji",
+  };
+}
+
+function submit(
+  container: ServiceContainer,
+  overrides: Partial<CreateOrderInput> = {},
+): Result<CreateOrderResult, AppError> {
+  return createOrder({ ...baseInput(container), ...overrides }, container);
+}
+
+function snapshotData(container: ServiceContainer): ClairWashData {
+  const settings = unwrap(container.repositories.settings.getAll())[0];
+  const meta = unwrap(container.repositories.meta.getAll())[0];
+
+  if (!settings || !meta) {
+    throw new Error("Pengaturan atau meta tidak ditemukan.");
+  }
+
+  return {
+    users: unwrap(container.repositories.users.getAll()),
+    credentials: unwrap(container.repositories.credentials.getAll()),
+    partners: unwrap(container.repositories.partners.getAll()),
+    services: unwrap(container.repositories.services.getAll()),
+    addresses: unwrap(container.repositories.addresses.getAll()),
+    orders: unwrap(container.repositories.orders.getAll()),
+    orderHistory: unwrap(container.repositories.orderHistory.getAll()),
+    payments: unwrap(container.repositories.payments.getAll()),
+    notifications: unwrap(container.repositories.notifications.getAll()),
+    settings,
+    meta,
+  };
+}
+
+async function pendingOrder(): Promise<Order> {
   const data = await buildSeedData(seedTime);
   const order = data.orders.find(
     (item) => item.status === "pending_partner_confirmation",
@@ -97,6 +218,379 @@ describe("order service transitions", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error.code).toBe("VALIDATION_FAILED");
+    }
+  });
+});
+
+describe("order service createOrder", () => {
+  it("membuat pesanan baku dengan angka dan relasi sesuai seed", async () => {
+    const container = await setup();
+    const result = submit(container);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+
+    const { order, payment, history, notification } = result.value;
+    const partner = findPartner(container, "Segar Laundry Kampus");
+    const service = findService(container, partner.id, "Wash and Iron");
+    const customer = findUser(container, "customer@clairwash.demo");
+
+    expect(order.orderCode).toBe(
+      `CW-${jakartaParts(seedTime).year}${String(jakartaParts(seedTime).month).padStart(2, "0")}${String(jakartaParts(seedTime).day).padStart(2, "0")}-0006`,
+    );
+    expect(order.customerId).toBe(customer.id);
+    expect(order.partnerId).toBe(partner.id);
+    expect(order.serviceId).toBe(service.id);
+    expect(order.customerNameSnapshot).toBe(customer.fullName);
+    expect(order.customerPhoneSnapshot).toBe(customer.phone);
+    expect(order.partnerNameSnapshot).toBe(partner.businessName);
+    expect(order.serviceNameSnapshot).toBe(service.name);
+    expect(order.serviceTypeSnapshot).toBe(service.type);
+    expect(order.pricePerKgSnapshot).toBe(7_000);
+    expect(order.minimumChargeKgSnapshot).toBe(3);
+    expect(order.commissionRateSnapshot).toBe(10);
+    expect(order.estimatedWeightKg).toBe(3.4);
+    expect(order.billableWeightKg).toBe(4);
+    expect(order.laundrySubtotal).toBe(28_000);
+    expect(order.deliveryFee).toBe(10_000);
+    expect(order.totalPrice).toBe(38_000);
+    expect(order.commissionAmount).toBe(2_800);
+    expect(order.partnerNetAmount).toBe(25_200);
+    expect(order.status).toBe("pending_partner_confirmation");
+    expect(order.paymentStatus).toBe("unpaid");
+    expect(order.pickupAddress?.recipientName).toBe(customer.fullName);
+    expect(order.scheduledAt).toBe(jakartaIso(jakartaParts(seedTime), 1, 10));
+
+    expect(history.orderId).toBe(order.id);
+    expect(history.previousStatus).toBeNull();
+    expect(history.newStatus).toBe("pending_partner_confirmation");
+    expect(history.changedBy).toBe("system");
+    expect(history.createdAt).toBe(order.createdAt);
+
+    expect(payment.orderId).toBe(order.id);
+    expect(payment.method).toBe("digital_simulated");
+    expect(payment.amount).toBe(38_000);
+    expect(payment.status).toBe("unpaid");
+    expect(payment.createdAt).toBe(order.createdAt);
+
+    expect(notification.userId).toBe(partner.ownerId);
+    expect(notification.orderId).toBe(order.id);
+    expect(notification.message).toContain(order.orderCode);
+
+    expect(snapshotData(container).meta.orderCounter).toBe(6);
+    expect(validateDataIntegrity(snapshotData(container)).ok).toBe(true);
+  });
+
+  it("menolak mitra nonaktif dan mitra tutup", async () => {
+    const container = await setup();
+    const partner = findPartner(container, "Segar Laundry Kampus");
+    const service = findService(container, partner.id, "Wash and Iron");
+
+    unwrap(
+      container.repositories.partners.update({ ...partner, isActive: false }),
+    );
+    const inactive = submit(container);
+    expect(inactive.ok).toBe(false);
+    if (!inactive.ok) {
+      expect(inactive.error.message).toMatch(/tidak aktif/);
+    }
+
+    unwrap(
+      container.repositories.partners.update({
+        ...partner,
+        isActive: true,
+        isOpen: false,
+      }),
+    );
+    const closed = submit(container);
+    expect(closed.ok).toBe(false);
+    if (!closed.ok) {
+      expect(closed.error.message).toMatch(/sedang tutup/);
+    }
+
+    expect(service.isActive).toBe(true);
+  });
+
+  it("menolak layanan nonaktif dan layanan milik mitra lain", async () => {
+    const container = await setup();
+    const partnerA = findPartner(container, "Segar Laundry Kampus");
+    const serviceA = findService(container, partnerA.id, "Wash and Iron");
+    const partnerB = findPartner(container, "Bersih Cepat Express");
+    const serviceB = findService(container, partnerB.id, "Wash Only");
+
+    unwrap(
+      container.repositories.services.update({ ...serviceA, isActive: false }),
+    );
+    const inactive = submit(container);
+    expect(inactive.ok).toBe(false);
+    if (!inactive.ok) {
+      expect(inactive.error.message).toMatch(/tidak aktif/);
+    }
+
+    const foreign = submit(container, { serviceId: serviceB.id });
+    expect(foreign.ok).toBe(false);
+    if (!foreign.ok) {
+      expect(foreign.error.message).toMatch(/milik mitra/);
+    }
+  });
+
+  it("menolak pelanggan tidak aktif atau bukan pelanggan", async () => {
+    const container = await setup();
+    const customer = findUser(container, "customer@clairwash.demo");
+    const admin = findUser(container, "admin@clairwash.demo");
+
+    unwrap(
+      container.repositories.users.update({ ...customer, status: "inactive" }),
+    );
+    const inactive = submit(container);
+    expect(inactive.ok).toBe(false);
+    if (!inactive.ok) {
+      expect(inactive.error.code).toBe("FORBIDDEN");
+    }
+
+    const wrongRole = submit(container, { customerId: admin.id });
+    expect(wrongRole.ok).toBe(false);
+  });
+
+  const invalidWeights: Array<[string, unknown]> = [
+    ["nol", 0],
+    ["negatif", -2],
+    ["NaN", Number.NaN],
+    ["teks", "3,4"],
+    ["di bawah minimum mitra", 1.9],
+  ];
+
+  it.each(invalidWeights)("menolak berat %s", async (_label, value) => {
+    const container = await setup();
+    const result = submit(container, {
+      estimatedWeightKg: value as number,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("VALIDATION_FAILED");
+    }
+  });
+
+  it("menolak metode penyerahan yang tidak tersedia", async () => {
+    const container = await setup();
+    const partnerC = findPartner(container, "Kinclong Home Laundry");
+    const serviceC = findService(container, partnerC.id, "Wash Only");
+
+    const result = submit(container, {
+      partnerId: partnerC.id,
+      serviceId: serviceC.id,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toMatch(/antar-jemput/);
+    }
+  });
+
+  it("menolak jadwal masa lalu atau di luar jam operasional", async () => {
+    const container = await setup();
+    const past = submit(container, {
+      scheduledAt: jakartaIso(jakartaParts(seedTime), 0, 8),
+    });
+    expect(past.ok).toBe(false);
+    if (!past.ok) {
+      expect(past.error.message).toMatch(/masa lalu/);
+    }
+
+    const tooEarly = submit(container, {
+      scheduledAt: jakartaIso(jakartaParts(seedTime), 1, 6, 30),
+    });
+    expect(tooEarly.ok).toBe(false);
+    if (!tooEarly.ok) {
+      expect(tooEarly.error.message).toMatch(/jam operasional/);
+    }
+
+    const atClosing = submit(container, {
+      scheduledAt: jakartaIso(jakartaParts(seedTime), 1, 21),
+    });
+    expect(atClosing.ok).toBe(false);
+
+    const atOpening = submit(container, {
+      scheduledAt: jakartaIso(jakartaParts(seedTime), 1, 7),
+    });
+    expect(atOpening.ok).toBe(true);
+  });
+
+  it("menolak pickup tanpa alamat, alamat orang lain, dan dua alamat sekaligus", async () => {
+    const container = await setup();
+    const dimas = findUser(container, "customer2@clairwash.demo");
+    const dimasAddress = unwrap(
+      container.repositories.addresses.getAll(),
+    ).find((item) => item.customerId === dimas.id);
+
+    if (!dimasAddress) {
+      throw new Error("Alamat Dimas tidak ditemukan.");
+    }
+
+    const missing = createOrder(
+      {
+        ...baseInput(container),
+        addressId: undefined,
+        pickupAddress: undefined,
+      },
+      container,
+    );
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) {
+      expect(missing.error.message).toMatch(/alamat/i);
+    }
+
+    const foreign = submit(container, { addressId: dimasAddress.id });
+    expect(foreign.ok).toBe(false);
+    if (!foreign.ok) {
+      expect(foreign.error.message).toMatch(/milik/i);
+    }
+
+    const both = createOrder(
+      {
+        ...baseInput(container),
+        pickupAddress: {
+          recipientName: "Rani Pratiwi",
+          phone: "0812-0000-0001",
+          fullAddress: "Jl. Contoh Kampus No. 12",
+        },
+      },
+      container,
+    );
+    expect(both.ok).toBe(false);
+  });
+
+  it("menyimpan salinan alamat baru untuk pickup", async () => {
+    const container = await setup();
+    const result = createOrder(
+      {
+        ...baseInput(container),
+        addressId: undefined,
+        pickupAddress: {
+          recipientName: "Rani Pratiwi",
+          phone: "0812-0000-0001",
+          fullAddress: "Jl. Contoh Kampus No. 12",
+          notes: "Dekat gerbang",
+        },
+      },
+      container,
+    );
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.order.pickupAddress?.fullAddress).toBe(
+        "Jl. Contoh Kampus No. 12",
+      );
+      expect(result.value.order.pickupAddress?.notes).toBe("Dekat gerbang");
+    }
+  });
+
+  it("mengabaikan angka harga yang dikirim klien", async () => {
+    const container = await setup();
+    const injected = {
+      ...baseInput(container),
+      totalPrice: 1,
+      commissionRate: 99,
+      partnerNetAmount: 2,
+    } as CreateOrderInput & {
+      totalPrice: number;
+      commissionRate: number;
+      partnerNetAmount: number;
+    };
+
+    const result = createOrder(injected, container);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.order.totalPrice).toBe(38_000);
+      expect(result.value.order.commissionRateSnapshot).toBe(10);
+      expect(result.value.order.partnerNetAmount).toBe(25_200);
+    }
+  });
+
+  it("membekukan snapshot walau harga layanan dan komisi diubah", async () => {
+    const container = await setup();
+    const created = unwrap(submit(container));
+    const service = findService(container, created.order.partnerId, "Wash and Iron");
+    const settings = unwrap(container.repositories.settings.getAll())[0];
+
+    unwrap(
+      container.repositories.services.update({
+        ...service,
+        pricePerKg: 9_999,
+      }),
+    );
+    expect(settings).toBeDefined();
+    if (settings) {
+      unwrap(
+        container.repositories.settings.update({
+          ...settings,
+          commissionRate: 50,
+        }),
+      );
+    }
+
+    const saved = unwrap(
+      container.repositories.orders.getById(created.order.id),
+    );
+    expect(saved?.pricePerKgSnapshot).toBe(7_000);
+    expect(saved?.commissionRateSnapshot).toBe(10);
+    expect(saved?.totalPrice).toBe(38_000);
+  });
+
+  it("menghasilkan kode pesanan unik dan berurutan", async () => {
+    const container = await setup();
+    const first = submit(container);
+    const second = submit(container, {
+      serviceId: findService(
+        container,
+        findPartner(container, "Segar Laundry Kampus").id,
+        "Wash Only",
+      ).id,
+    });
+
+    expect(first.ok && second.ok).toBe(true);
+    if (first.ok && second.ok) {
+      expect(first.value.order.orderCode.endsWith("-0006")).toBe(true);
+      expect(second.value.order.orderCode.endsWith("-0007")).toBe(true);
+      expect(snapshotData(container).meta.orderCounter).toBe(7);
+    }
+  });
+
+  it("membatasi akses baca pesanan kepada pemiliknya", async () => {
+    const container = await setup();
+    const created = unwrap(submit(container));
+    const dimas = findUser(container, "customer2@clairwash.demo");
+
+    expect(
+      unwrap(
+        getOrderForCustomer(
+          created.order.id,
+          created.order.customerId,
+          container,
+        ),
+      )?.id,
+    ).toBe(created.order.id);
+    expect(
+      unwrap(getOrderForCustomer(created.order.id, dimas.id, container)),
+    ).toBeNull();
+    expect(
+      unwrap(getOrderForCustomer("ord_tidak_ada", created.order.customerId, container)),
+    ).toBeNull();
+  });
+
+  it("meneruskan kegagalan repository", async () => {
+    const container = await setup();
+    const input = baseInput(container);
+    container.repositories.partners.getAll = () =>
+      err(createError("STORAGE_CORRUPT"));
+
+    const result = createOrder(input, container);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("STORAGE_CORRUPT");
     }
   });
 });
