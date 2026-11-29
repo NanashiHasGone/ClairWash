@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img" aria-label="Ilustrasi mitra Kinclong Home Laundry">
+  <rect width="320" height="180" rx="14" fill="#EEF4FD"/>
+  <circle cx="72" cy="42" r="22" fill="#14B8A6" opacity="0.2"/>
+  <circle cx="112" cy="60" r="10" fill="#1F5FBF" opacity="0.2"/>
+  <path d="M84 82 160 42l76 40v66H84V82Z" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="3"/>
+  <path d="M118 148v-38a18 18 0 0 1 36 0v38" fill="none" stroke="#1F5FBF" stroke-width="4"/>
+  <path d="M182 148v-28a14 14 0 0 1 28 0v28" fill="none" stroke="#14B8A6" stroke-width="4"/>
+  <path d="M104 148h112" stroke="#0B1F3A" stroke-width="4" stroke-linecap="round" opacity="0.75"/>
+</svg>

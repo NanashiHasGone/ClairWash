@@ -1,13 +1,5 @@
 import type { ReactNode } from "react";
-
-export type StatusTone =
-  | "waiting"
-  | "confirmed"
-  | "processing"
-  | "ready"
-  | "completed"
-  | "rejected"
-  | "refunded";
+import type { StatusTone } from "@/lib/constants/order-status";
 
 const toneStyles: Record<StatusTone, string> = {
   waiting: "bg-waiting-bg text-waiting-ink",

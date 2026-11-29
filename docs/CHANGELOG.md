@@ -83,3 +83,47 @@ Bukti dokumen dibaca: dari `AGENTS.md` — arsitektur wajib UI → hooks → ser
 - Tiga halaman `TEMPORARY` masih menunggu implementasi aslinya.
 - Belum ada storage, service, autentikasi, data seed, atau logika bisnis; seluruhnya cakupan Fase 3 ke atas.
 - Navigasi dashboard, tabel, timeline, dan komponen formulir belum tersedia sampai fase yang membutuhkannya.
+
+## Fase 3 - Model data, storage, repository, service inti, dan seed (2026-11-29)
+
+### Perubahan
+
+- Entitas terpusat di `src/types/entities.ts` dan schema Zod di `src/schemas/entities.ts` untuk users, credentials, partners, services, addresses, orders, order history, payments, notifications, settings, dan meta.
+- Kontrak `Result`/`AppError` di `src/lib/result.ts` dan `src/lib/errors.ts`; seluruh service mengembalikan `Result` dengan pesan Bahasa Indonesia.
+- Utilitas: `currency`, `date` (ISO UTC + Asia/Jakarta), `id` (prefiks `crypto.randomUUID`), `number-input` (koma atau titik), `validation`, dan `auth/password` (SHA-256 Web Crypto untuk seed demo).
+- Lapisan storage: `storage.adapter`, `local-storage.adapter` (guard SSR, JSON rusak, kuota penuh), `memory-storage.adapter`, `storage-keys`, `storage-events` (`data-changed` + `storage` antartab), dan `storage-migration` (`schemaVersion = 1`).
+- Repository generik `CrudRepository<T>` dengan validasi Zod dan alias per koleksi; `repository.factory.ts` dan `services/container.ts` merakit adapter tanpa duplikasi implementasi.
+- `src/data/seed.ts`: seed Lampiran A yang konsisten, idempoten, dapat di-reset (`resetDemoData`/`reseedDemoData`), serta `validateDataIntegrity` untuk relasi, snapshot, riwayat status, total, komisi, dan pembayaran.
+- `src/services/pricing.service.ts` sebagai satu-satunya sumber perhitungan harga/komisi; `src/lib/constants/order-status.ts` sebagai satu-satunya tabel status, label, tone, dan transisi; `src/services/order.service.ts` hanya untuk transisi status murni.
+- `src/providers/app-provider.tsx` menginisialisasi seed di client dengan `isReady`, `error`, dan `retry`; `src/hooks/use-repository-query.ts` berlangganan event perubahan data.
+- `vitest.config.ts` mendapat alias `@/` tanpa dependency baru; `StatusBadge` kini mengimpor `StatusTone` dari konstanta status, bukan mendefinisikan ulang.
+- Aset vektor lokal `public/images/partners/partner-{a,b,c}.svg` dipakai seed sebagai gambar mitra.
+
+### Verifikasi tooling
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 11 file test, 36 test lulus (Vitest 5.1.2) |
+| `npm run build` | Berhasil; 7 rute statis seperti Fase 2 |
+
+Angka acuan seed terverifikasi: 3 pelanggan, 3 mitra aktif, 5 pesanan dengan satu per status `completed`, `washing`, `awaiting_customer_pickup`, `pending_partner_confirmation`, dan `rejected`; pembayaran 2 `paid`, 2 `unpaid`, 1 `refunded`; harga mulai A/B/C `Rp4.000`/`Rp6.000`/`Rp3.500`; pesanan completed 3,4 kg → 4 kg, subtotal `Rp28.000`, ongkir `Rp10.000`, total `Rp38.000`, komisi `Rp2.800`, bersih mitra `Rp25.200`.
+
+Kasus uji yang dijalankan mencakup contoh baku harga, minimum berat, drop-off tanpa ongkir, perubahan komisi pada pesanan baru, seluruh kombinasi transisi untuk 3 jenis layanan × 2 metode penyerahan × 4 aktor, penolakan transisi invalid dan status akhir, parse angka berkoma, format Rupiah, jadwal H+1 10:00 WIB, validasi entitas Zod, CRUD + event repository, JSON rusak memicu reseed, kuota penuh, guard SSR, seed idempoten, reset data, dan integritas data yang sengaja dirusak.
+
+### Keputusan teknis
+
+1. Satu implementasi generik `CrudRepository<T>` dipakai untuk seluruh koleksi; alias per koleksi menjaga kontrak eksplisit tanpa sebelas file yang hampir identik.
+2. Schema Zod Fase 3 hanya untuk entitas. Schema formulir auth/order ditunda sampai fase yang memakainya agar tidak ada file mati.
+3. Seed asinkron karena `hashPassword` memakai Web Crypto; `AppProvider` memanggilnya dari `useEffect`, dan test memakai adapter memory sehingga tidak menyentuh browser storage.
+4. `formatRupiah` memakai `Intl.NumberFormat("id-ID")` untuk angka lalu menambahkan awalan `Rp` tanpa spasi, agar sesuai contoh baku `Rp38.000` pada spesifikasi.
+5. Export tanpa konsumen (`publishDataChanged`, `SESSION_KEY`, `hasText`, `formatTime`, singleton memory adapter, dan `STATUS_TONES`) sengaja tidak dipertahankan; akan ditambahkan kembali pada fase yang memakainya.
+6. `reseedDemoData` dipertahankan sebagai alias `resetDemoData` karena spesifikasi Fase 3 meminta kedua nama untuk pemakaian admin di fase berikutnya.
+7. Tidak ada dependency baru. Tiga halaman `TEMPORARY` belum diubah karena di luar cakupan Fase 3.
+
+### Masalah tersisa
+
+- Autentikasi, session per tab, RoleGuard, dan dashboard belum dibuat (Fase 4).
+- Halaman fitur, pembuatan pesanan lengkap, dan katalog laundry masih sementara/belum ada (Fase 5 ke atas).
+- Uji interaksi browser untuk event antartab dan `isReady` belum dilakukan; cakupan verifikasi Fase 9C.

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Geist } from "next/font/google";
 import { APP_NAME } from "@/lib/constants/config";
 import { PrototypeBanner } from "@/components/layout/prototype-banner";
+import { AppProvider } from "@/providers/app-provider";
 import { ToastProvider } from "@/providers/toast-provider";
 import "./globals.css";
 
@@ -21,8 +22,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="id" className={`${geistSans.variable} h-full antialiased`}>
       <body className="min-h-full font-sans text-body">
         <ToastProvider>
-          <PrototypeBanner />
-          {children}
+          <AppProvider>
+            <PrototypeBanner />
+            {children}
+          </AppProvider>
         </ToastProvider>
       </body>
     </html>

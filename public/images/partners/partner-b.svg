@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img" aria-label="Ilustrasi mitra Bersih Cepat Express">
+  <rect width="320" height="180" rx="14" fill="#F6F8FB"/>
+  <circle cx="258" cy="48" r="28" fill="#1F5FBF" opacity="0.18"/>
+  <circle cx="220" cy="30" r="12" fill="#14B8A6" opacity="0.24"/>
+  <path d="M96 58h112a12 12 0 0 1 12 12v70H84V70a12 12 0 0 1 12-12Z" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="3"/>
+  <path d="M110 58V44a10 10 0 0 1 10-10h64a10 10 0 0 1 10 10v14" fill="none" stroke="#1F5FBF" stroke-width="4" stroke-linecap="round"/>
+  <path d="M118 106c14-12 26-12 40 0s26 12 42 0" fill="none" stroke="#14B8A6" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="160" cy="86" r="9" fill="#14B8A6" opacity="0.7"/>
+</svg>
