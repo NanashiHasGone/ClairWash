@@ -142,7 +142,7 @@ Kasus uji yang dijalankan mencakup contoh baku harga, minimum berat, drop-off ta
 - `/login` dan `/register` tidak lagi `TEMPORARY`: formulir React Hook Form + Zod, toast, validasi inline, tombol Akses Demo langsung, dan redirect aman ke `?next=` atau dashboard peran.
 - Navbar publik menampilkan nama pengguna, tautan Dashboard, dan tombol Keluar bila session ada; menu mobile mengikuti status yang sama.
 - `DashboardShell`, `dashboard-navigation.ts`, `roles.ts`, `text-input.tsx`, dan `dashboard-overview.tsx` membentuk kerangka dashboard responsif: sidebar desktop, bottom nav maksimal lima item plus "Lainnya", dan logout fungsional.
-- Layout beserta halaman `/dashboard` tersedia untuk `/customer`, `/partner`, dan `/admin`. Sebelas menu dashboard lain masih `TEMPORARY` memakai `ComingSoon` dengan tombol kembali ke dashboard masing-masing; `/laundry` tetap `TEMPORARY`.
+- Layout beserta halaman `/dashboard` tersedia untuk `/customer`, `/partner`, dan `/admin`, dengan halaman akar `/customer`, `/partner`, `/admin` yang mengalihkan ke dashboard masing-masing. Sebelas menu dashboard lain masih `TEMPORARY` memakai `ComingSoon` dengan tombol kembali ke dashboard masing-masing; `/laundry` tetap `TEMPORARY`.
 - `ComingSoon` menerima `backHref` dan `backLabel` supaya tombol kembali relevan di dalam dashboard.
 
 ### Verifikasi tooling
@@ -154,6 +154,9 @@ Kasus uji yang dijalankan mencakup contoh baku harga, minimum berat, drop-off ta
 | `npm run test` | 13 file test, 48 test lulus (Vitest 5.1.2) |
 | `npm run build` | Berhasil; 25 rute statis termasuk 3 dashboard dan halaman auth |
 | `npm run dev` | HTTP 200 untuk 18 rute yang di-smoke; tidak ada error validasi instant navigation |
+| Uji browser Edge headless lewat CDP (tanpa dependency baru) | 9 skenario interaksi lulus, 0 error konsol |
+
+Skenario browser yang diuji: login cepat customer, refresh mempertahankan session, customer ditolak di `/partner` dan `/admin`, kata sandi salah menampilkan toast, registrasi customer + login ulang, logout tanpa menghapus pesanan, dua tab dengan peran berbeda berjalan bersamaan, dan mitra ditolak di `/admin`. Uji pertama menemukan klik terjadi sebelum hidrasi React serta halaman akar `/partner` dan `/admin` belum ada; keduanya diperbaiki dengan menunggu fiber React pada skrip uji dan menambahkan halaman redirect akar.
 
 Test auth mencakup: tujuh akun demo login ke peran benar, kata sandi salah ditolak, email huruf besar diterima, akun nonaktif ditolak dengan pesan jelas, registrasi customer tersimpan dan dapat login ulang, email duplikat ditolak, logout menghapus session tanpa menghapus pesanan, `getCurrentUser` membaca session dari adapter, kata sandi tersimpan sebagai hash 64 karakter heksadesimal. Test permissions mencakup penerimaan/penolakan tiap peran dan batas akses pesanan customer, mitra, dan admin.
 
@@ -165,9 +168,9 @@ Test auth mencakup: tujuh akun demo login ke peran benar, kata sandi salah ditol
 4. Guard ini adalah simulasi browser untuk prototype; produksi wajib memeriksa izin dan kredensial di server. Hal ini dicatat di dokumentasi dan tidak dijadikan pengaman nyata.
 5. Tidak ada dependency baru. Kata sandi tidak pernah disimpan mentah, dan session sengaja memakai `sessionStorage` agar dua tab dapat memakai peran berbeda tanpa sinkronisasi antartab.
 6. `canAccessOrder` disiapkan sebagai fungsi izin murni dan diuji di Fase 4; pemakaiannya pada halaman detail/daftar pesanan menjadi cakupan Fase 5.
+7. Halaman akar `/customer`, `/partner`, dan `/admin` melakukan redirect server ke dashboard masing-masing agar kriteria penolakan pada `/partner` dan `/admin` benar-benar melewati `RoleGuard`, bukan menemui 404.
 
 ### Masalah tersisa
 
-- Uji klik interaktif di browser (login per tombol demo, redirect guard, refresh mempertahankan session, dua tab dengan peran berbeda, logout dari navbar) belum otomatis; cần diverifikasi manual pada Fase 9C atau dengan tooling browser yang disetujui.
-- Uji tampilan responsif 360/768/1280 px belum otomatis; cakupan Fase 9C.
+- Uji tampilan responsif 360/768/1280 px belum otomatis; cakupan Fase 9C. Skrip CDP memakai viewport 1280 px untuk menguji tombol navbar desktop.
 - `/laundry` dan sebelas menu dashboard tetap `TEMPORARY` dan wajib diganti sebelum Fase 9 selesai.
