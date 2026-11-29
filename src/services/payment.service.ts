@@ -40,6 +40,32 @@ export function createInitialPayment(
   };
 }
 
+export function buildRefundedPayment(
+  payment: Payment,
+  timestamp: string,
+  recordedBy?: string,
+): Payment {
+  return {
+    ...payment,
+    status: "refunded",
+    refundedAt: timestamp,
+    ...(recordedBy ? { recordedBy } : {}),
+  };
+}
+
+export function buildCashPayment(
+  payment: Payment,
+  timestamp: string,
+  recordedBy?: string,
+): Payment {
+  return {
+    ...payment,
+    status: "paid",
+    paidAt: timestamp,
+    ...(recordedBy ? { recordedBy } : {}),
+  };
+}
+
 export function createPaymentService(
   container: ServiceContainer = createDefaultContainer(),
 ): PaymentService {

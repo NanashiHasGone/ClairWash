@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { useApp } from "@/hooks/use-app";
-import { useRepositoryQuery } from "@/hooks/use-repository-query";
 import { usePartnerDetail } from "@/hooks/use-partners";
+import {
+  useServiceQuery,
+  type ServiceQueryState,
+} from "@/hooks/use-service-query";
 import { ok, type Result } from "@/lib/result";
 import { createAddressService } from "@/services/address.service";
 import {
@@ -24,42 +26,7 @@ import type {
   PlatformSettings,
 } from "@/types/entities";
 
-export interface CheckoutQueryState<T> {
-  data: T | null;
-  isLoading: boolean;
-  error: string | null;
-  retry: () => void;
-}
-
-function useServiceQuery<T>(
-  load: () => Result<T>,
-  disabled = false,
-): CheckoutQueryState<T> {
-  const { isReady, error: appError, retry: retryApp } = useApp();
-  const { result, refresh } = useRepositoryQuery(load);
-  const retry = useCallback(() => {
-    retryApp();
-    refresh();
-  }, [retryApp, refresh]);
-
-  if (disabled) {
-    return { data: null, isLoading: true, error: null, retry };
-  }
-
-  if (!isReady) {
-    return { data: null, isLoading: true, error: null, retry };
-  }
-
-  if (appError) {
-    return { data: null, isLoading: false, error: appError, retry };
-  }
-
-  if (!result.ok) {
-    return { data: null, isLoading: false, error: result.error.message, retry };
-  }
-
-  return { data: result.value, isLoading: false, error: null, retry };
-}
+export type CheckoutQueryState<T> = ServiceQueryState<T>;
 
 export function useCustomerAddresses(
   customerId: string | null,

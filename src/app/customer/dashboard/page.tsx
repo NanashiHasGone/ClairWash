@@ -1,14 +1,24 @@
-import { DashboardOverview } from "@/components/dashboard/dashboard-overview";
+import { Suspense } from "react";
+import { CustomerDashboard } from "@/components/customer/customer-dashboard";
 
 // RoleGuard withholds this segment until the client session is resolved.
 export const instant = false;
 
+export const metadata = {
+  title: "Dashboard Pelanggan - ClairWash",
+  description: "Ringkasan pesanan dan pintasan area pelanggan.",
+};
+
 export default function CustomerDashboardPage() {
   return (
-    <DashboardOverview
-      role="customer"
-      title="Halo"
-      description="Kelola pesanan dan temukan mitra laundry di sekitar Palangka Raya."
-    />
+    <Suspense
+      fallback={
+        <p className="px-4 py-10 text-center text-sm text-body">
+          Memuat dashboard...
+        </p>
+      }
+    >
+      <CustomerDashboard />
+    </Suspense>
   );
 }

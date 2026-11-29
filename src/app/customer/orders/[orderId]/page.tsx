@@ -1,12 +1,12 @@
-// TEMPORARY: order detail and tracking are replaced by the real page in Fase 5C.
+import { Suspense } from "react";
+import { CustomerOrderDetail } from "@/components/customer/customer-order-detail";
+
 // RoleGuard withholds this segment until the client session is resolved.
 export const instant = false;
 
-import { ComingSoon } from "@/components/shared/coming-soon";
-
 export const metadata = {
   title: "Detail Pesanan - ClairWash",
-  description: "Halaman detail pesanan pelanggan.",
+  description: "Lihat tracking, riwayat status, dan rincian pesanan Anda.",
 };
 
 export default async function OrderDetailPage({
@@ -17,12 +17,14 @@ export default async function OrderDetailPage({
   const { orderId } = await params;
 
   return (
-    <ComingSoon
-      title="Detail Pesanan"
-      description={`Halaman tracking dan riwayat pesanan sedang disiapkan pada Fase 5C. Pesanan dengan id ${orderId} sudah tersimpan dan dapat dilihat kembali melalui konfirmasi checkout.`}
-      feature="detail pesanan"
-      backHref="/customer/dashboard"
-      backLabel="Kembali ke Dashboard"
-    />
+    <Suspense
+      fallback={
+        <p className="px-4 py-10 text-center text-sm text-body">
+          Memuat detail pesanan...
+        </p>
+      }
+    >
+      <CustomerOrderDetail orderId={orderId} />
+    </Suspense>
   );
 }

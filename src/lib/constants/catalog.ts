@@ -1,6 +1,7 @@
 import type {
   FulfillmentMethod,
   PaymentMethod,
+  PaymentStatus,
   ServiceType,
 } from "@/types/entities";
 
@@ -18,6 +19,13 @@ export const FULFILLMENT_METHOD_LABELS: Record<FulfillmentMethod, string> = {
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   cash: "Tunai saat pesanan selesai",
   digital_simulated: "Pembayaran digital (simulasi)",
+};
+
+export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
+  unpaid: "Belum Dibayar",
+  paid: "Lunas",
+  failed: "Gagal",
+  refunded: "Dikembalikan",
 };
 
 export const PRICE_BAND_IDS = ["under_5000", "5000_7000", "above_7000"] as const;

@@ -3,7 +3,9 @@ import { parseJakartaDateTimeInput } from "@/lib/utils/date";
 import { parseWeightInput } from "@/lib/utils/number-input";
 import {
   FULFILLMENT_METHODS,
+  ORDER_STATUSES,
   PAYMENT_METHODS,
+  ROLES,
 } from "@/types/entities";
 
 const pickupAddressInputSchema = z.object({
@@ -127,5 +129,14 @@ export const checkoutFormSchema = z
     }
   });
 
+export const transitionOrderInputSchema = z.object({
+  orderId: z.string().trim().min(1, "Id pesanan wajib diisi."),
+  to: z.enum(ORDER_STATUSES),
+  actor: z.enum(ROLES),
+  userId: z.string().trim().min(1, "Id pengguna wajib diisi."),
+  note: z.string().trim().max(300, "Alasan maksimal 300 karakter.").optional(),
+});
+
 export type CreateOrderInput = z.infer<typeof createOrderInputSchema>;
 export type CheckoutFormInput = z.input<typeof checkoutFormSchema>;
+export type TransitionOrderSchemaInput = z.infer<typeof transitionOrderInputSchema>;

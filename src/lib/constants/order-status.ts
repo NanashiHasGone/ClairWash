@@ -28,6 +28,55 @@ export interface TransitionContext {
   actor: OrderActor;
 }
 
+export type OrderActionType =
+  | "cancel"
+  | "reject"
+  | "confirm"
+  | "start_pickup"
+  | "await_dropoff"
+  | "mark_picked_up"
+  | "mark_received"
+  | "start_washing"
+  | "start_ironing"
+  | "start_drying"
+  | "mark_ready"
+  | "start_delivery"
+  | "await_pickup"
+  | "confirm_received"
+  | "complete";
+
+export interface OrderActionDefinition {
+  type: OrderActionType;
+  to: OrderStatus;
+  label: string;
+  actors: readonly OrderActor[];
+}
+
+export const ORDER_ACTIONS: readonly OrderActionDefinition[] = [
+  { type: "cancel", to: "cancelled", label: "Batalkan Pesanan", actors: ["customer", "admin"] },
+  { type: "confirm", to: "confirmed", label: "Terima Pesanan", actors: ["partner"] },
+  { type: "reject", to: "rejected", label: "Tolak Pesanan", actors: ["partner"] },
+  { type: "start_pickup", to: "awaiting_pickup", label: "Jadwalkan Penjemputan", actors: ["partner"] },
+  { type: "await_dropoff", to: "awaiting_customer_dropoff", label: "Minta Penyerahan Pelanggan", actors: ["partner"] },
+  { type: "mark_picked_up", to: "picked_up", label: "Tandai Sudah Dijemput", actors: ["partner"] },
+  { type: "mark_received", to: "received_at_partner", label: "Tandai Diterima Mitra", actors: ["partner"] },
+  { type: "start_washing", to: "washing", label: "Mulai Pencucian", actors: ["partner"] },
+  { type: "start_ironing", to: "ironing", label: "Mulai Setrikaan", actors: ["partner"] },
+  { type: "start_drying", to: "drying", label: "Mulai Pengeringan", actors: ["partner"] },
+  { type: "mark_ready", to: "ready", label: "Tandai Siap", actors: ["partner"] },
+  { type: "start_delivery", to: "out_for_delivery", label: "Mulai Pengantaran", actors: ["partner"] },
+  { type: "await_pickup", to: "awaiting_customer_pickup", label: "Tunggu Pelanggan Mengambil", actors: ["partner"] },
+  { type: "confirm_received", to: "completed", label: "Konfirmasi Pesanan Diterima", actors: ["customer"] },
+  { type: "complete", to: "completed", label: "Tandai Selesai", actors: ["partner"] },
+];
+
+export function actionRequiresNote(
+  action: OrderActionDefinition,
+  actor: OrderActor,
+): boolean {
+  return action.to === "rejected" || (action.to === "cancelled" && actor === "admin");
+}
+
 export const STATUS_LABELS: Record<OrderStatus, string> = {
   pending_partner_confirmation: "Menunggu Konfirmasi",
   confirmed: "Dikonfirmasi",

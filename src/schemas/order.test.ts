@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { checkoutFormSchema, createOrderInputSchema } from "./order";
+import {
+  checkoutFormSchema,
+  createOrderInputSchema,
+  transitionOrderInputSchema,
+} from "./order";
 
 const validForm = {
   partnerId: "ptn_1",
@@ -99,3 +103,70 @@ describe("create order input schema", () => {
     }
   });
 });
+
+describe("transition order input schema", () => {
+  it("menerima transisi dengan aktor dan pengguna yang sah", () => {
+    expect(
+      transitionOrderInputSchema.safeParse({
+        orderId: "ord_1",
+        to: "cancelled",
+        actor: "customer",
+        userId: "usr_1",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("menolak aktor, status, atau id yang tidak valid", () => {
+    expect(
+      transitionOrderInputSchema.safeParse({
+        orderId: "ord_1",
+        to: "cancelled",
+        actor: "system",
+        userId: "usr_1",
+      }).success,
+    ).toBe(false);
+    expect(
+      transitionOrderInputSchema.safeParse({
+        orderId: "ord_1",
+        to: "unknown",
+        actor: "customer",
+        userId: "usr_1",
+      }).success,
+    ).toBe(false);
+    expect(
+      transitionOrderInputSchema.safeParse({
+        orderId: "",
+        to: "cancelled",
+        actor: "customer",
+        userId: "usr_1",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("membatasi panjang alasan dan mengabaikan angka harga", () => {
+    const result = transitionOrderInputSchema.safeParse({
+      orderId: "ord_1",
+      to: "rejected",
+      actor: "partner",
+      userId: "usr_2",
+      note: "x".repeat(301),
+      totalPrice: 1,
+    });
+
+    expect(result.success).toBe(false);
+
+    const accepted = transitionOrderInputSchema.safeParse({
+      orderId: "ord_1",
+      to: "rejected",
+      actor: "partner",
+      userId: "usr_2",
+      note: "Kapasitas penuh",
+      totalPrice: 1,
+    });
+    expect(accepted.success).toBe(true);
+    if (accepted.success) {
+      expect(accepted.data).not.toHaveProperty("totalPrice");
+    }
+  });
+});
+

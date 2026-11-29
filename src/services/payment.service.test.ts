@@ -4,10 +4,15 @@ import { createError, type AppError } from "@/lib/errors";
 import { err, type Result } from "@/lib/result";
 import { createMemoryStorageAdapter } from "@/lib/storage/memory-storage.adapter";
 import { jakartaIso, jakartaParts } from "@/lib/utils/date";
-import type { Order } from "@/types/entities";
+import type { Order, Payment } from "@/types/entities";
 import { createContainer } from "./container";
 import { createOrder } from "./order.service";
-import { createInitialPayment, createPaymentService } from "./payment.service";
+import {
+  buildCashPayment,
+  buildRefundedPayment,
+  createInitialPayment,
+  createPaymentService,
+} from "./payment.service";
 
 const seedTime = new Date("2026-11-29T09:00:00.000Z");
 
@@ -165,5 +170,47 @@ describe("payment service", () => {
     if (!failed.ok) {
       expect(failed.error.code).toBe("STORAGE_CORRUPT");
     }
+  });
+});
+
+describe("payment transition builders", () => {
+  const paidPayment: Payment = {
+    id: "pay_1",
+    orderId: "ord_1",
+    method: "digital_simulated",
+    amount: 38_000,
+    status: "paid",
+    reference: "SIM-0001",
+    paidAt: "2026-11-29T02:00:00.000Z",
+    createdAt: "2026-11-29T01:00:00.000Z",
+  };
+  const cashPayment: Payment = {
+    id: "pay_2",
+    orderId: "ord_2",
+    method: "cash",
+    amount: 18_000,
+    status: "unpaid",
+    createdAt: "2026-11-29T01:00:00.000Z",
+  };
+  const timestamp = "2026-11-29T05:00:00.000Z";
+
+  it("membangun refund dengan mempertahankan referensi simulasi", () => {
+    const refunded = buildRefundedPayment(paidPayment, timestamp, "admin");
+
+    expect(refunded.status).toBe("refunded");
+    expect(refunded.refundedAt).toBe(timestamp);
+    expect(refunded.reference).toBe("SIM-0001");
+    expect(refunded.recordedBy).toBe("admin");
+    expect(paidPayment.status).toBe("paid");
+  });
+
+  it("membangun pembayaran tunai lunas saat pesanan selesai", () => {
+    const paid = buildCashPayment(cashPayment, timestamp, "usr_1");
+
+    expect(paid.status).toBe("paid");
+    expect(paid.paidAt).toBe(timestamp);
+    expect(paid.recordedBy).toBe("usr_1");
+    expect(paid.amount).toBe(18_000);
+    expect(cashPayment.status).toBe("unpaid");
   });
 });

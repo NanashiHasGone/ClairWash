@@ -16,7 +16,11 @@ import { createContainer, type ServiceContainer } from "./container";
 import {
   applyOrderTransition,
   createOrder,
+  getAllowedActions,
+  getOrderDetailForCustomer,
   getOrderForCustomer,
+  listOrdersForCustomer,
+  transitionOrder,
   type CreateOrderInput,
   type CreateOrderResult,
 } from "./order.service";
@@ -592,5 +596,367 @@ describe("order service createOrder", () => {
     if (!result.ok) {
       expect(result.error.code).toBe("STORAGE_CORRUPT");
     }
+  });
+});
+
+function findOrderBySuffix(container: ServiceContainer, suffix: string): Order {
+  const order = unwrap(container.repositories.orders.getAll()).find((item) =>
+    item.orderCode.endsWith(`-${suffix}`),
+  );
+
+  if (!order) {
+    throw new Error(`Pesanan ${suffix} tidak ditemukan.`);
+  }
+
+  return order;
+}
+
+function moveToStatus(
+  container: ServiceContainer,
+  order: Order,
+  status: Order["status"],
+  changedBy: string,
+): void {
+  const timestamp = new Date(seedTime.getTime() - 60_000).toISOString();
+
+  unwrap(
+    container.repositories.orders.update({
+      ...order,
+      status,
+      updatedAt: timestamp,
+    }),
+  );
+  unwrap(
+    container.repositories.orderHistory.create({
+      id: "hst_prepared",
+      orderId: order.id,
+      previousStatus: order.status,
+      newStatus: status,
+      changedBy,
+      createdAt: timestamp,
+    }),
+  );
+}
+
+describe("transitionOrder", () => {
+  it("membatalkan pesanan digital paid dan mencatat refund serta notifikasi", async () => {
+    const container = await setup();
+    const order = findOrderBySuffix(container, "0004");
+    const customer = findUser(container, "customer@clairwash.demo");
+    const partner = unwrap(container.repositories.partners.getAll()).find(
+      (item) => item.id === order.partnerId,
+    );
+    const historyBefore = unwrap(container.repositories.orderHistory.getAll()).length;
+    const notificationsBefore = unwrap(
+      container.repositories.notifications.getAll(),
+    ).length;
+
+    const result = transitionOrder(
+      {
+        orderId: order.id,
+        to: "cancelled",
+        actor: "customer",
+        userId: customer.id,
+        note: "Tidak jadi",
+        now: seedTime,
+      },
+      container,
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+
+    const updated = result.value.order;
+    const payment = result.value.payment;
+    expect(updated.status).toBe("cancelled");
+    expect(updated.paymentStatus).toBe("refunded");
+    expect(updated.cancellationReason).toBe("Tidak jadi");
+    expect(updated.cancelledBy).toBe(customer.id);
+    expect(payment.status).toBe("refunded");
+    expect(payment.refundedAt).toBe(seedTime.toISOString());
+    expect(payment.reference).toBe("SIM-0004");
+    expect(result.value.history.previousStatus).toBe(
+      "pending_partner_confirmation",
+    );
+    expect(result.value.history.newStatus).toBe("cancelled");
+    expect(result.value.history.changedBy).toBe(customer.id);
+    expect(unwrap(container.repositories.orderHistory.getAll()).length).toBe(
+      historyBefore + 1,
+    );
+
+    const notifications = unwrap(container.repositories.notifications.getAll());
+    expect(notifications.length).toBe(notificationsBefore + 2);
+    expect(notifications.some((item) => item.userId === customer.id)).toBe(true);
+    expect(
+      partner && notifications.some((item) => item.userId === partner.ownerId),
+    ).toBe(true);
+    expect(validateDataIntegrity(snapshotData(container)).ok).toBe(true);
+  });
+
+  it("mengizinkan pembatalan customer tanpa alasan tetapi mewajibkan alasan admin", async () => {
+    const customerContainer = await setup();
+    const customer = findUser(customerContainer, "customer@clairwash.demo");
+    const withoutNote = transitionOrder(
+      {
+        orderId: findOrderBySuffix(customerContainer, "0004").id,
+        to: "cancelled",
+        actor: "customer",
+        userId: customer.id,
+      },
+      customerContainer,
+    );
+    expect(withoutNote.ok).toBe(true);
+
+    const adminContainer = await setup();
+    const admin = findUser(adminContainer, "admin@clairwash.demo");
+    const adminWithoutNote = transitionOrder(
+      {
+        orderId: findOrderBySuffix(adminContainer, "0004").id,
+        to: "cancelled",
+        actor: "admin",
+        userId: admin.id,
+      },
+      adminContainer,
+    );
+    expect(adminWithoutNote.ok).toBe(false);
+    if (!adminWithoutNote.ok) {
+      expect(adminWithoutNote.error.code).toBe("VALIDATION_FAILED");
+    }
+
+    const adminWithNote = transitionOrder(
+      {
+        orderId: findOrderBySuffix(adminContainer, "0004").id,
+        to: "cancelled",
+        actor: "admin",
+        userId: admin.id,
+        note: "Admin membatalkan",
+      },
+      adminContainer,
+    );
+    expect(adminWithNote.ok).toBe(true);
+  });
+
+  it("menolak aktor yang tidak memiliki akses atau peran salah", async () => {
+    const container = await setup();
+    const order = findOrderBySuffix(container, "0004");
+    const otherCustomer = findUser(container, "customer2@clairwash.demo");
+    const owner = findUser(container, "partner-a@clairwash.demo");
+
+    const foreign = transitionOrder(
+      {
+        orderId: order.id,
+        to: "cancelled",
+        actor: "customer",
+        userId: otherCustomer.id,
+      },
+      container,
+    );
+    expect(foreign.ok).toBe(false);
+    if (!foreign.ok) {
+      expect(foreign.error.code).toBe("FORBIDDEN");
+    }
+
+    const wrongRole = transitionOrder(
+      {
+        orderId: order.id,
+        to: "cancelled",
+        actor: "customer",
+        userId: owner.id,
+      },
+      container,
+    );
+    expect(wrongRole.ok).toBe(false);
+    if (!wrongRole.ok) {
+      expect(wrongRole.error.code).toBe("FORBIDDEN");
+    }
+  });
+
+  it("menolak transisi di luar tabel dan dari status akhir", async () => {
+    const container = await setup();
+    const completed = findOrderBySuffix(container, "0001");
+    const customer = findUser(container, "customer@clairwash.demo");
+
+    const terminal = transitionOrder(
+      {
+        orderId: completed.id,
+        to: "washing",
+        actor: "customer",
+        userId: customer.id,
+      },
+      container,
+    );
+    expect(terminal.ok).toBe(false);
+    if (!terminal.ok) {
+      expect(terminal.error.code).toBe("INVALID_TRANSITION");
+    }
+
+    const invalid = transitionOrder(
+      {
+        orderId: findOrderBySuffix(container, "0004").id,
+        to: "ready",
+        actor: "customer",
+        userId: customer.id,
+      },
+      container,
+    );
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) {
+      expect(invalid.error.code).toBe("INVALID_TRANSITION");
+    }
+  });
+
+  it("menandai pembayaran tunai lunas saat customer mengonfirmasi pesanan selesai", async () => {
+    const container = await setup();
+    const order = findOrderBySuffix(container, "0002");
+    const customer = findUser(container, "customer2@clairwash.demo");
+    const partner = findUser(container, "partner-b@clairwash.demo");
+    moveToStatus(container, order, "out_for_delivery", partner.id);
+
+    const result = transitionOrder(
+      {
+        orderId: order.id,
+        to: "completed",
+        actor: "customer",
+        userId: customer.id,
+        now: seedTime,
+      },
+      container,
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.value.order.status).toBe("completed");
+    expect(result.value.order.paymentStatus).toBe("paid");
+    expect(result.value.order.completedAt).toBe(seedTime.toISOString());
+    expect(result.value.payment.status).toBe("paid");
+    expect(result.value.payment.paidAt).toBe(seedTime.toISOString());
+    expect(validateDataIntegrity(snapshotData(container)).ok).toBe(true);
+  });
+
+  it("melarang customer menyelesaikan pesanan drop-off yang menunggu diambil", async () => {
+    const container = await setup();
+    const order = findOrderBySuffix(container, "0003");
+    const siti = findUser(container, "customer3@clairwash.demo");
+
+    const result = transitionOrder(
+      {
+        orderId: order.id,
+        to: "completed",
+        actor: "customer",
+        userId: siti.id,
+      },
+      container,
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("INVALID_TRANSITION");
+    }
+  });
+});
+
+describe("getAllowedActions", () => {
+  it("hanya menghasilkan aksi customer yang diizinkan tabel", async () => {
+    const container = await setup();
+    const pending = findOrderBySuffix(container, "0004");
+    expect(getAllowedActions(pending, "customer").map((item) => item.type)).toEqual([
+      "cancel",
+    ]);
+
+    const cashOrder = findOrderBySuffix(container, "0002");
+    const partner = findUser(container, "partner-b@clairwash.demo");
+    moveToStatus(container, cashOrder, "out_for_delivery", partner.id);
+    const deliveryOrder = findOrderBySuffix(container, "0002");
+    expect(
+      getAllowedActions(deliveryOrder, "customer").map((item) => item.type),
+    ).toEqual(["confirm_received"]);
+
+    const completed = findOrderBySuffix(container, "0001");
+    expect(getAllowedActions(completed, "customer")).toEqual([]);
+
+    const receivedContainer = await setup();
+    const receivedOrder = findOrderBySuffix(receivedContainer, "0002");
+    moveToStatus(
+      receivedContainer,
+      receivedOrder,
+      "received_at_partner",
+      partner.id,
+    );
+    expect(
+      getAllowedActions(
+        findOrderBySuffix(receivedContainer, "0002"),
+        "customer",
+      ),
+    ).toEqual([]);
+  });
+
+  it("menyediakan aksi partner dan admin dari tabel yang sama", async () => {
+    const container = await setup();
+    const pending = findOrderBySuffix(container, "0004");
+
+    const partnerActions = getAllowedActions(pending, "partner");
+    expect(partnerActions.map((item) => item.type)).toEqual([
+      "confirm",
+      "reject",
+    ]);
+    expect(partnerActions.find((item) => item.to === "rejected")?.requiresNote).toBe(
+      true,
+    );
+
+    const adminActions = getAllowedActions(pending, "admin");
+    expect(adminActions.map((item) => item.type)).toEqual(["cancel"]);
+    expect(adminActions[0].requiresNote).toBe(true);
+  });
+});
+
+describe("customer order queries", () => {
+  it("mendaftarkan pesanan milik customer dengan urutan terbaru", async () => {
+    const container = await setup();
+    const rani = findUser(container, "customer@clairwash.demo");
+    const dimas = findUser(container, "customer2@clairwash.demo");
+
+    expect(
+      unwrap(listOrdersForCustomer(rani.id, container)).map(
+        (item) => item.orderCode,
+      ),
+    ).toEqual([
+      expect.stringContaining("-0004"),
+      expect.stringContaining("-0001"),
+    ]);
+    // Seed 0002 dibuat satu hari lebih baru dari 0005 meski nomornya lebih kecil.
+    expect(
+      unwrap(listOrdersForCustomer(dimas.id, container)).map(
+        (item) => item.orderCode,
+      ),
+    ).toEqual([
+      expect.stringContaining("-0002"),
+      expect.stringContaining("-0005"),
+    ]);
+  });
+
+  it("mengambil detail lengkap hanya untuk pemilik pesanan", async () => {
+    const container = await setup();
+    const rani = findUser(container, "customer@clairwash.demo");
+    const dimas = findUser(container, "customer2@clairwash.demo");
+    const order = findOrderBySuffix(container, "0001");
+
+    const detail = unwrap(
+      getOrderDetailForCustomer(order.id, rani.id, container),
+    );
+    expect(detail?.order.orderCode).toBe(order.orderCode);
+    expect(detail?.payment?.status).toBe("paid");
+    expect(detail?.history).toHaveLength(11);
+    expect(detail?.partner?.businessName).toBe("Segar Laundry Kampus");
+
+    expect(
+      unwrap(getOrderDetailForCustomer(order.id, dimas.id, container)),
+    ).toBeNull();
+    expect(
+      unwrap(getOrderDetailForCustomer("ord_tidak_ada", rani.id, container)),
+    ).toBeNull();
   });
 });

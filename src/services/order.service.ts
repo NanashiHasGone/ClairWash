@@ -1,8 +1,14 @@
 import type { ZodError } from "zod";
 import { validateDataIntegrity } from "@/lib/data-integrity";
+import { canAccessOrder } from "@/lib/auth/permissions";
 import {
+  actionRequiresNote,
   canTransition,
+  getAllowedTransitions,
   isTerminalStatus,
+  ORDER_ACTIONS,
+  STATUS_LABELS,
+  type OrderActionType,
   type OrderActor,
 } from "@/lib/constants/order-status";
 import { createError, type AppError } from "@/lib/errors";
@@ -15,7 +21,9 @@ import {
 import { createId } from "@/lib/utils/id";
 import {
   createOrderInputSchema,
+  transitionOrderInputSchema,
   type CreateOrderInput as CreateOrderSchemaInput,
+  type TransitionOrderSchemaInput,
 } from "@/schemas/order";
 import type {
   ClairWashData,
@@ -23,11 +31,17 @@ import type {
   Order,
   OrderStatus,
   OrderStatusHistory,
+  Partner,
   Payment,
   PickupAddress,
+  Role,
 } from "@/types/entities";
 import { createDefaultContainer, type ServiceContainer } from "./container";
-import { createInitialPayment } from "./payment.service";
+import {
+  buildCashPayment,
+  buildRefundedPayment,
+  createInitialPayment,
+} from "./payment.service";
 import { calculatePrice } from "./pricing.service";
 
 export type CreateOrderInput = CreateOrderSchemaInput & { now?: Date };
@@ -39,15 +53,35 @@ export interface CreateOrderResult {
   notification: Notification;
 }
 
+export interface CustomerOrderDetail {
+  order: Order;
+  payment: Payment | null;
+  history: OrderStatusHistory[];
+  partner: Partner | null;
+}
+
+export interface OrderAction {
+  type: OrderActionType;
+  to: OrderStatus;
+  label: string;
+  requiresNote: boolean;
+}
+
 export interface OrderService {
   createOrder(input: CreateOrderInput): Result<CreateOrderResult>;
   getOrderForCustomer(
     orderId: string,
     customerId: string,
   ): Result<Order | null>;
+  listOrdersForCustomer(customerId: string): Result<Order[]>;
+  getOrderDetailForCustomer(
+    orderId: string,
+    customerId: string,
+  ): Result<CustomerOrderDetail | null>;
+  transitionOrder(input: TransitionOrderInput): Result<TransitionOrderResult>;
 }
 
-export interface TransitionOrderInput {
+export interface ApplyOrderTransitionInput {
   order: Order;
   to: OrderStatus;
   actor: OrderActor;
@@ -56,9 +90,13 @@ export interface TransitionOrderInput {
   now?: Date;
 }
 
+export type TransitionOrderInput = TransitionOrderSchemaInput & { now?: Date };
+
 export interface TransitionOrderResult {
   order: Order;
+  payment: Payment;
   history: OrderStatusHistory;
+  notifications: Notification[];
 }
 
 function validationError(error: ZodError): AppError {
@@ -509,6 +547,273 @@ export function getOrderForCustomer(
   return ok(order);
 }
 
+export function getAllowedActions(
+  order: Pick<Order, "status" | "serviceTypeSnapshot" | "fulfillmentMethod">,
+  actor: Role,
+): OrderAction[] {
+  const allowed = getAllowedTransitions(order.status, {
+    serviceType: order.serviceTypeSnapshot,
+    fulfillmentMethod: order.fulfillmentMethod,
+    actor,
+  });
+
+  return ORDER_ACTIONS.filter(
+    (action) => action.actors.includes(actor) && allowed.includes(action.to),
+  ).map((action) => ({
+    type: action.type,
+    to: action.to,
+    label: action.label,
+    requiresNote: actionRequiresNote(action, actor),
+  }));
+}
+
+export function listOrdersForCustomer(
+  customerId: string,
+  container: ServiceContainer = createDefaultContainer(),
+): Result<Order[]> {
+  if (!customerId.trim()) {
+    return err(
+      createError("VALIDATION_FAILED", "Id pelanggan tidak valid."),
+    );
+  }
+
+  const users = container.repositories.users.getAll();
+
+  if (!users.ok) {
+    return err(users.error);
+  }
+
+  const user = users.value.find((item) => item.id === customerId.trim());
+
+  if (!user || user.role !== "customer" || user.status !== "active") {
+    return err(
+      createError("FORBIDDEN", "Hanya pelanggan aktif yang dapat melihat pesanan."),
+    );
+  }
+
+  const orders = container.repositories.orders.getAll();
+
+  if (!orders.ok) {
+    return err(orders.error);
+  }
+
+  return ok(
+    orders.value
+      .filter((order) => order.customerId === user.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+  );
+}
+
+export function getOrderDetailForCustomer(
+  orderId: string,
+  customerId: string,
+  container: ServiceContainer = createDefaultContainer(),
+): Result<CustomerOrderDetail | null> {
+  if (!orderId.trim() || !customerId.trim()) {
+    return err(
+      createError("VALIDATION_FAILED", "Id pesanan atau pelanggan tidak valid."),
+    );
+  }
+
+  const dataResult = collectData(container);
+
+  if (!dataResult.ok) {
+    return err(dataResult.error);
+  }
+
+  const store = dataResult.value;
+  const user = store.users.find((item) => item.id === customerId.trim());
+
+  if (!user || user.role !== "customer" || user.status !== "active") {
+    return err(
+      createError("FORBIDDEN", "Hanya pelanggan aktif yang dapat melihat pesanan."),
+    );
+  }
+
+  const order = store.orders.find((item) => item.id === orderId.trim());
+
+  if (!order || !canAccessOrder(user, order)) {
+    return ok(null);
+  }
+
+  const payment =
+    store.payments.find((item) => item.orderId === order.id) ?? null;
+  const history = store.orderHistory
+    .filter((item) => item.orderId === order.id)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const partner =
+    store.partners.find((item) => item.id === order.partnerId) ?? null;
+
+  return ok({ order, payment, history, partner });
+}
+
+function buildTransitionNotifications(
+  order: Order,
+  actorName: string,
+  recipientIds: readonly string[],
+  timestamp: string,
+): Notification[] {
+  const uniqueIds = recipientIds.filter(
+    (id, index) => recipientIds.indexOf(id) === index,
+  );
+
+  return uniqueIds.map((userId) => ({
+    id: createId("ntf_"),
+    userId,
+    orderId: order.id,
+    message: `Pesanan ${order.orderCode} diperbarui menjadi ${STATUS_LABELS[order.status]} oleh ${actorName}.`,
+    createdAt: timestamp,
+  }));
+}
+
+export function transitionOrder(
+  input: TransitionOrderInput,
+  container: ServiceContainer = createDefaultContainer(),
+): Result<TransitionOrderResult> {
+  const { now, ...rawInput } = input;
+  const parsed = transitionOrderInputSchema.safeParse(rawInput);
+
+  if (!parsed.success) {
+    return err(validationError(parsed.error));
+  }
+
+  if (now && Number.isNaN(now.getTime())) {
+    return err(createError("VALIDATION_FAILED", "Waktu transisi tidak valid."));
+  }
+
+  const data = parsed.data;
+  const timestamp = nowIso(now);
+  const dataResult = collectData(container);
+
+  if (!dataResult.ok) {
+    return err(dataResult.error);
+  }
+
+  const store = dataResult.value;
+  const actorUser = store.users.find((item) => item.id === data.userId);
+
+  if (
+    !actorUser ||
+    actorUser.status !== "active" ||
+    actorUser.role !== data.actor
+  ) {
+    return err(
+      createError("FORBIDDEN", "Aktor tidak sah untuk mengubah pesanan ini."),
+    );
+  }
+
+  const order = store.orders.find((item) => item.id === data.orderId);
+
+  if (!order) {
+    return err(createError("NOT_FOUND", "Pesanan tidak ditemukan."));
+  }
+
+  const partner = store.partners.find((item) => item.id === order.partnerId);
+
+  if (!partner) {
+    return err(
+      createError("DATA_INTEGRITY", "Mitra pesanan tidak ditemukan."),
+    );
+  }
+
+  if (!canAccessOrder(actorUser, order, partner.ownerId)) {
+    return err(
+      createError("FORBIDDEN", "Anda tidak memiliki akses ke pesanan ini."),
+    );
+  }
+
+  const transitioned = applyOrderTransition({
+    order,
+    to: data.to,
+    actor: data.actor,
+    changedBy: actorUser.id,
+    note: data.note,
+    now,
+  });
+
+  if (!transitioned.ok) {
+    return err(transitioned.error);
+  }
+
+  const payment = store.payments.find((item) => item.orderId === order.id);
+
+  if (!payment) {
+    return err(
+      createError("DATA_INTEGRITY", "Pembayaran pesanan tidak ditemukan."),
+    );
+  }
+
+  let updatedOrder = transitioned.value.order;
+  let updatedPayment = payment;
+
+  if (
+    (data.to === "rejected" || data.to === "cancelled") &&
+    payment.status === "paid"
+  ) {
+    updatedPayment = buildRefundedPayment(payment, timestamp, actorUser.id);
+    updatedOrder = { ...updatedOrder, paymentStatus: "refunded" };
+  }
+
+  if (
+    data.to === "completed" &&
+    order.paymentMethod === "cash" &&
+    payment.status !== "paid"
+  ) {
+    updatedPayment = buildCashPayment(payment, timestamp, actorUser.id);
+    updatedOrder = { ...updatedOrder, paymentStatus: "paid" };
+  }
+
+  const notifications = buildTransitionNotifications(
+    updatedOrder,
+    actorUser.fullName,
+    [order.customerId, partner.ownerId],
+    timestamp,
+  );
+  const nextData: ClairWashData = {
+    ...store,
+    orders: store.orders.map((item) =>
+      item.id === updatedOrder.id ? updatedOrder : item,
+    ),
+    payments: store.payments.map((item) =>
+      item.id === updatedPayment.id ? updatedPayment : item,
+    ),
+    orderHistory: [...store.orderHistory, transitioned.value.history],
+    notifications: [...store.notifications, ...notifications],
+  };
+  const integrity = validateDataIntegrity(nextData);
+
+  if (!integrity.ok) {
+    return err(
+      createError(
+        "DATA_INTEGRITY",
+        integrity.error[0]?.message ?? "Data pesanan tidak konsisten.",
+      ),
+    );
+  }
+
+  const writes: Result<unknown, AppError>[] = [
+    container.repositories.orders.update(updatedOrder),
+    container.repositories.payments.update(updatedPayment),
+    container.repositories.orderHistory.create(transitioned.value.history),
+    ...notifications.map((notification) =>
+      container.repositories.notifications.create(notification),
+    ),
+  ];
+
+  for (const write of writes) {
+    if (!write.ok) {
+      return err(write.error);
+    }
+  }
+
+  return ok({
+    order: updatedOrder,
+    payment: updatedPayment,
+    history: transitioned.value.history,
+    notifications,
+  });
+}
+
 export function createOrderService(
   container: ServiceContainer = createDefaultContainer(),
 ): OrderService {
@@ -516,12 +821,18 @@ export function createOrderService(
     createOrder: (input: CreateOrderInput) => createOrder(input, container),
     getOrderForCustomer: (orderId: string, customerId: string) =>
       getOrderForCustomer(orderId, customerId, container),
+    listOrdersForCustomer: (customerId: string) =>
+      listOrdersForCustomer(customerId, container),
+    getOrderDetailForCustomer: (orderId: string, customerId: string) =>
+      getOrderDetailForCustomer(orderId, customerId, container),
+    transitionOrder: (input: TransitionOrderInput) =>
+      transitionOrder(input, container),
   };
 }
 
 export function applyOrderTransition(
-  input: TransitionOrderInput,
-): Result<TransitionOrderResult> {
+  input: ApplyOrderTransitionInput,
+): Result<{ order: Order; history: OrderStatusHistory }> {
   const currentStatus = input.order.status;
 
   if (isTerminalStatus(currentStatus)) {
@@ -548,11 +859,17 @@ export function applyOrderTransition(
     );
   }
 
-  if ((input.to === "rejected" || input.to === "cancelled") && !input.note) {
+  const needsNote =
+    input.to === "rejected" ||
+    (input.to === "cancelled" && input.actor === "admin");
+
+  if (needsNote && !trimmed(input.note)) {
     return err(
       createError("VALIDATION_FAILED", "Alasan perubahan status wajib diisi."),
     );
   }
+
+  const note = trimmed(input.note);
 
   const timestamp = nowIso(input.now);
   const changedBy = input.changedBy ?? input.actor;
@@ -563,7 +880,7 @@ export function applyOrderTransition(
     previousStatus: currentStatus,
     newStatus: input.to,
     changedBy,
-    ...(input.note ? { note: input.note } : {}),
+    ...(note ? { note } : {}),
     createdAt: timestamp,
   };
 
@@ -572,9 +889,9 @@ export function applyOrderTransition(
     status: input.to,
     updatedAt: timestamp,
     ...(input.to === "completed" ? { completedAt: timestamp } : {}),
-    ...(input.to === "rejected" ? { rejectionReason: input.note } : {}),
+    ...(input.to === "rejected" ? { rejectionReason: note } : {}),
     ...(input.to === "cancelled"
-      ? { cancellationReason: input.note, cancelledBy: changedBy }
+      ? { ...(note ? { cancellationReason: note } : {}), cancelledBy: changedBy }
       : {}),
   };
 

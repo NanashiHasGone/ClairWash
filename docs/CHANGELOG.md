@@ -254,6 +254,50 @@ Skenario browser yang diuji: login customer, checkout dari detail mitra, berat `
 
 ### Masalah tersisa
 
-- `/customer/orders/[orderId]` masih `TEMPORARY` dan wajib diganti pada Fase 5C.
+- `/customer/orders/[orderId]` masih `TEMPORARY` dan wajib diganti pada Fase 5C (selesai diganti pada Fase 5C, lihat bagian berikutnya).
 - Daftar dan aksi pesanan customer, konfirmasi/penolakan mitra, serta pengelolaan layanan dan pengaturan admin masih menunggu fase masing-masing.
 - `createOrder` melakukan beberapa write repository tanpa transaksi; bila salah satu write gagal, write sebelumnya tidak digulung. Ini menjadi bahan keputusan saat migrasi ke backend nyata.
+
+## Fase 5C - Tracking, riwayat, dan aksi customer (2026-11-29)
+
+### Perubahan
+
+- Test ditulis lebih dulu (merah) untuk tabel aksi, `transitionOrder`, query daftar/detail customer, builder pembayaran refund/tunai, skema transisi, dan helper daftar; baru kemudian implementasi hingga hijau.
+- `src/lib/constants/order-status.ts` tetap menjadi sumber tunggal transisi. `ORDER_ACTIONS` dan `actionRequiresNote` diturunkan dari tabel yang sama; aksi `confirm_received` dipakai customer dari `out_for_delivery`, sedangkan `complete` dipakai partner dari `awaiting_customer_pickup`.
+- `src/schemas/order.ts` menambah `transitionOrderInputSchema`: membuang angka harga dari klien, membatasi alasan 300 karakter, dan menerima hanya aktor pengguna (`customer`, `partner`, `admin`).
+- `src/services/order.service.ts` menambah `getAllowedActions`, `listOrdersForCustomer`, `getOrderDetailForCustomer`, dan `transitionOrder`. Transisi memeriksa peran + `canAccessOrder`, memanggil `applyOrderTransition`, menulis satu baris `OrderStatusHistory` dan notifikasi untuk customer serta pemilik mitra, mengubah pembayaran digital `paid` menjadi `refunded` saat dibatalkan/ditolak, menandai tunai `paid` saat `completed`, menjalankan `validateDataIntegrity`, lalu menulis seluruh perubahan lewat repository.
+- Aturan alasan disesuaikan dengan SPEC: penolakan wajib alasan, pembatalan wajib alasan hanya untuk admin; customer boleh membatalkan tanpa alasan sebelum pakaian diterima mitra.
+- `src/services/payment.service.ts` menambah builder murni `buildRefundedPayment` dan `buildCashPayment`; tidak ada form kartu, PIN, CVV, atau kredensial pembayaran asli.
+- `src/lib/utils/order-list.ts` mengelompokkan tab Aktif/Selesai/Dibatalkan atau Ditolak, filter status, dan pencarian kode pesanan; `src/lib/constants/catalog.ts` menambah `PAYMENT_STATUS_LABELS`.
+- `useServiceQuery` diekstrak ke `src/hooks/use-service-query.ts` agar checkout dan pesanan customer memakai satu pola `isReady`, error, dan retry. `src/hooks/use-customer-orders.ts` membungkus daftar, detail, dan mutasi transisi; UI tidak menyentuh storage atau repository.
+- Primitive `src/components/ui/confirm-dialog.tsx` menyediakan modal di desktop dan bottom sheet di mobile, alasan opsional/wajib, Escape, klik luar, dan keadaan memproses.
+- `/customer/orders` tidak lagi `TEMPORARY`: tab dengan jumlah, filter status, pencarian kode, `OrderCard`, skeleton, error + Coba Lagi, empty state, dan reset filter.
+- `/customer/orders/[orderId]` tidak lagi `TEMPORARY`: `OrderTimeline` dari `OrderStatusHistory` nyata, status terkini, alasan tolak/batal, rincian harga dan pembayaran, info mitra, serta aksi yang hanya berasal dari `getAllowedActions`. Pesanan orang lain atau id tidak ada menampilkan "Pesanan tidak ditemukan".
+- `/customer/dashboard` memakai `CustomerDashboard`: sapaan, pesanan aktif terbaru, pintasan Cari Laundry/Pesanan Saya, dan riwayat ringkas. `DashboardOverview` bersama tidak diubah untuk partner/admin.
+
+### Verifikasi tooling
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 19 file test, 119 test lulus (21 test baru/diperluas untuk Fase 5C) |
+| `npm run build` | Berhasil; 32 rute, termasuk `/customer/orders/[orderId]` sebagai Partial Prerender |
+| Uji browser Edge headless lewat CDP | 9 skenario lulus, 0 error konsol |
+
+Skenario browser yang diuji: login dan dashboard dengan pesanan aktif 0004, jumlah tiga tab untuk Rani, tab/filter/pencarian/reset, timeline 11 langkah pada 0001, penolakan pesanan orang lain dan id tidak ada, pembatalan 0004 digital paid dengan refund + history + dua notifikasi, hilangnya tombol pada status akhir, konfirmasi penerimaan 0002 tunai hingga lunas, serta tanpa overflow horizontal pada 360/768/1280 px.
+
+### Keputusan teknis
+
+1. Tabel transisi di `order-status.ts` adalah satu-satunya sumber aturan; `getAllowedActions` hanya menerjemahkan `getAllowedTransitions` menjadi tombol sehingga Fase 6 dapat memakai pemetaan yang sama.
+2. `transitionOrder` menerima `userId` dan actor, bukan sekadar actor, sehingga identitas aktor diverifikasi terhadap peran dan `canAccessOrder` sebelum penulisan.
+3. Refund dan penandaan tunai dilakukan dalam satu alur transisi bersama `OrderStatusHistory` dan notifikasi sebelum `validateDataIntegrity`, menjaga konsistensi `paymentStatus`, status `Payment`, dan status akhir pesanan.
+4. Modal konfirmasi memakai alasan opsional untuk customer dan wajib bila aturan status memintanya; teks tombol aksi berasal dari label aksi, bukan ditulis manual per status.
+5. Tidak ada dependency baru. Halaman yang membaca session dan data memakai `instant = false` serta Suspense sesuai panduan Next.js 16.
+6. `applyOrderTransition` tetap murni dan dapat dipakai ulang oleh service mitra/admin pada fase berikutnya tanpa menggandakan validasi status.
+
+### Masalah tersisa
+
+- Pesanan customer yang sudah refunded belum memiliki halaman notifikasi; ini menjadi cakupan Fase 5D.
+- `transitionOrder` melakukan beberapa write repository tanpa transaksi; bila salah satu write gagal, write sebelumnya tidak digulung. Ini menjadi bahan keputusan saat migrasi ke backend nyata.
+- Aksi partner dan admin belum dipasang ke UI karena di luar cakupan Fase 5C; logika servisnya sudah siap dipakai Fase 6/7.

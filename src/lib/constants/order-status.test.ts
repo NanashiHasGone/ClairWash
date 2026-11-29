@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  actionRequiresNote,
   canTransition,
   getAllowedTransitions,
   isTerminalStatus,
+  ORDER_ACTIONS,
   STATUS_LABELS,
   STATUS_TONES,
   TERMINAL_STATUSES,
@@ -112,5 +114,45 @@ describe("order status table", () => {
     for (const status of ORDER_STATUSES) {
       expect(STATUS_TONES[status]).toBeTruthy();
     }
+  });
+
+  it("menyediakan label aksi unik untuk setiap transisi yang mungkin", () => {
+    const actors: OrderActor[] = ["customer", "partner", "admin", "system"];
+
+    for (const action of ORDER_ACTIONS) {
+      expect(action.label).not.toMatch(/^[a-z_]+$/);
+      expect(action.actors.length).toBeGreaterThan(0);
+    }
+
+    for (const from of ORDER_STATUSES) {
+      for (const serviceType of SERVICE_TYPES) {
+        for (const fulfillmentMethod of FULFILLMENT_METHODS) {
+          for (const actor of actors) {
+            const allowed = getAllowedTransitions(from, {
+              serviceType,
+              fulfillmentMethod,
+              actor,
+            });
+
+            for (const to of allowed) {
+              const matches = ORDER_ACTIONS.filter(
+                (action) =>
+                  action.to === to && action.actors.includes(actor),
+              );
+              expect(matches.length).toBe(1);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it("mewajibkan alasan sesuai aturan status", () => {
+    const cancel = ORDER_ACTIONS.find((action) => action.to === "cancelled");
+    const reject = ORDER_ACTIONS.find((action) => action.to === "rejected");
+
+    expect(cancel && actionRequiresNote(cancel, "customer")).toBe(false);
+    expect(cancel && actionRequiresNote(cancel, "admin")).toBe(true);
+    expect(reject && actionRequiresNote(reject, "partner")).toBe(true);
   });
 });
