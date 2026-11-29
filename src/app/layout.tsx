@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Geist } from "next/font/google";
 import { APP_NAME } from "@/lib/constants/config";
+import { PrototypeBanner } from "@/components/layout/prototype-banner";
+import { ToastProvider } from "@/providers/toast-provider";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -17,7 +19,12 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="id" className={`${geistSans.variable} h-full antialiased`}>
-      <body className="min-h-full font-sans text-slate-700">{children}</body>
+      <body className="min-h-full font-sans text-body">
+        <ToastProvider>
+          <PrototypeBanner />
+          {children}
+        </ToastProvider>
+      </body>
     </html>
   );
 }

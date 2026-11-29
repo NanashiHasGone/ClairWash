@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Logo ClairWash">
+  <rect width="64" height="64" rx="16" fill="#0B1F3A"/>
+  <path d="M32 11c6.5 9.2 11 15.4 11 21.6A11 11 0 0 1 21 32.6C21 26.4 25.5 20.2 32 11Z" fill="#14B8A6"/>
+  <path d="M17 45c5-3.4 9.5-3.4 14 0s9 3.4 15 0" fill="none" stroke="#EEF4FD" stroke-width="4" stroke-linecap="round"/>
+</svg>

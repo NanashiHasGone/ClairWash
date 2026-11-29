@@ -44,3 +44,42 @@ Bukti dokumen dibaca: dari `AGENTS.md` — arsitektur wajib UI → hooks → ser
 
 - Belum ada UI fitur, data, storage, autentikasi, atau logika bisnis; seluruhnya merupakan cakupan fase berikutnya.
 - Pengujian di browser pada tiga lebar layar menjadi cakupan Fase 2 dan Fase 9C.
+
+## Fase 2 - Design system dan landing page (2026-11-29)
+
+### Perubahan
+
+- Token visual Lampiran B ditulis di `src/app/globals.css` memakai `@theme` Tailwind 4: navy, biru primer, biru muda, teal, abu, garis, teks isi, radius kartu 14px, radius kontrol 10px, delapan pasang warna status, serta `prefers-reduced-motion`.
+- Aset vektor lokal: `public/images/logo.svg` dan `public/images/illustrations/hero-laundry.svg` (tanpa foto stok dan tanpa angka palsu).
+- Konstanta konten: `src/lib/constants/navigation.ts` dan `src/lib/constants/landing-content.ts`. Komponen menerima konten lewat props, bukan menyimpan data bisnis di JSX.
+- Komponen UI: `button.tsx`, `card.tsx`, `status-badge.tsx`, `faq-accordion.tsx`, `toast.tsx`.
+- Infrastruktur toast: `src/providers/toast-provider.tsx` dan `src/hooks/use-toast.ts` (React Context).
+- Komponen layout: `navbar.tsx` (sticky, menu mobile berfungsi), `footer.tsx`, `prototype-banner.tsx` (tombol tutup memberi toast), `public-shell.tsx`.
+- Komponen bersama: `src/components/shared/coming-soon.tsx` dengan penanda `TEMPORARY`.
+- Halaman: `/` (hero, Cara Kerja 4 langkah, Keunggulan, ajakan mitra, FAQ, CTA penutup), `/how-it-works`, `/about`.
+- Halaman sementara `TEMPORARY`: `/laundry` (katalog, Fase 5A), `/login` dan `/register` (Fase 3). Ketiganya wajib diganti sebelum Fase 9 selesai.
+
+### Verifikasi tooling
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 1 file test, 1 test lulus |
+| `npm run build` | Berhasil; 7 rute statis: `/`, `/_not-found`, `/about`, `/how-it-works`, `/laundry`, `/login`, `/register` |
+| `npm run dev` | HTTP 200 untuk keenam rute publik |
+
+### Keputusan teknis
+
+1. Halaman publik dikelompokkan dalam route group `(public)` dan `(auth)` memakai `PublicShell` bersama, tanpa mengubah URL. Root layout hanya memegang `ToastProvider` dan `PrototypeBanner`, supaya dashboard di fase berikutnya tidak otomatis mendapat navbar/footer publik.
+2. Sesuai aturan tanpa file atau kode tidak terpakai, primitive yang belum memiliki konsumen (Modal, ConfirmationDialog, form controls, EmptyState, LoadingSkeleton, ErrorState, StatCard, DashboardShell) tidak dibuat pada Fase 2; masing-masing akan dibuat pada fase yang memakainya. `Button` dipakai nyata lewat kontrol "Buka/Tutup semua" pada FAQ.
+3. Konstanta navigasi dashboard customer/partner/admin belum dimasukkan agar tidak ada export yang belum dipakai; akan ditambah bersama halaman dashboard terkait.
+4. `src/app/page.tsx` dipindah ke `src/app/(public)/page.tsx`. Cache `.next` harus dihapus setelah pemindahan karena `tsc --noEmit` sempat membaca `validator.ts` lama yang merujuk berkas lama.
+5. Bagian berlatar gelap tidak memakai override kelas `Card` agar tidak bergantung pada urutan generasi CSS Tailwind saat menimpa `bg-white` dan `p-5`.
+6. Belum ada uji tampilan automatis pada 360/768/1280 px; verifikasi visual manual tetap menjadi cakupan Fase 9C.
+
+### Masalah tersisa
+
+- Tiga halaman `TEMPORARY` masih menunggu implementasi aslinya.
+- Belum ada storage, service, autentikasi, data seed, atau logika bisnis; seluruhnya cakupan Fase 3 ke atas.
+- Navigasi dashboard, tabel, timeline, dan komponen formulir belum tersedia sampai fase yang membutuhkannya.

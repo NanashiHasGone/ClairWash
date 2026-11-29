@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 400" role="img" aria-label="Ilustrasi gelembung sabon dan pakaian bersih">
+  <rect width="520" height="400" rx="28" fill="#EEF4FD"/>
+  <circle cx="118" cy="98" r="34" fill="#14B8A6" opacity="0.18"/>
+  <circle cx="176" cy="66" r="18" fill="#1F5FBF" opacity="0.18"/>
+  <circle cx="86" cy="158" r="12" fill="#1F5FBF" opacity="0.25"/>
+  <circle cx="412" cy="102" r="26" fill="#14B8A6" opacity="0.2"/>
+  <circle cx="444" cy="162" r="14" fill="#1F5FBF" opacity="0.2"/>
+  <path d="M146 246c16-18 34-27 54-27s38 9 54 27l16 22c7 10 1 24-12 24H142c-13 0-19-14-12-24l16-22Z" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="3"/>
+  <path d="M200 219c0-16 13-29 29-29h54c16 0 29 13 29 29v71H200v-71Z" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="3"/>
+  <path d="M249 190c-12-14-8-34 8-42 12-6 26 0 31 12 5-12 19-18 31-12 16 8 20 28 8 42" fill="none" stroke="#14B8A6" stroke-width="6" stroke-linecap="round"/>
+  <rect x="182" y="286" width="158" height="58" rx="14" fill="#0B1F3A"/>
+  <path d="M208 315h28m12 0h38m12 0h28" stroke="#EEF4FD" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="360" cy="315" r="10" fill="#14B8A6"/>
+  <path d="M62 328c18-12 34-12 52 0s34 12 52 0" fill="none" stroke="#1F5FBF" stroke-width="4" stroke-linecap="round" opacity="0.45"/>
+</svg>
