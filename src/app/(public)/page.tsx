@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { FeaturedPartners } from "@/components/customer/featured-partners";
 import { buttonStyles } from "@/components/ui/button";
 import {
   Card,
@@ -98,6 +99,8 @@ export default function Home() {
           })}
         </div>
       </section>
+
+      <FeaturedPartners />
 
       <section className="bg-white">
         <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">

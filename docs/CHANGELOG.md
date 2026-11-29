@@ -173,4 +173,42 @@ Test auth mencakup: tujuh akun demo login ke peran benar, kata sandi salah ditol
 ### Masalah tersisa
 
 - Uji tampilan responsif 360/768/1280 px belum otomatis; cakupan Fase 9C. Skrip CDP memakai viewport 1280 px untuk menguji tombol navbar desktop.
-- `/laundry` dan sebelas menu dashboard tetap `TEMPORARY` dan wajib diganti sebelum Fase 9 selesai.
+- Sebelas menu dashboard tetap `TEMPORARY` dan wajib diganti sebelum Fase 9 selesai; `/laundry` sudah diganti pada Fase 5A.
+
+## Fase 5A - Katalog dan detail mitra (2026-11-29)
+
+### Perubahan
+
+- `src/services/partner.service.ts` menjadi satu-satunya pembaca katalog: daftar mitra aktif beserta layanan aktif, harga mulai, estimasi terlama, metode penyerahan, pencarian, filter wilayah/jenis layanan/band harga/metode, detail mitra, daftar wilayah, dan rekomendasi. Seluruh pembacaan lewat repository dan validasi Zod; kegagalan repository diteruskan sebagai `Result`.
+- `src/schemas/catalog.ts` dan `src/lib/constants/catalog.ts` memuat skema filter serta label tampilan; tidak ada data mitra statis di komponen.
+- `src/hooks/use-partners.ts` membungkus service dengan `useApp().isReady`, `useRepositoryQuery`, skeleton, error, dan retry untuk katalog, filter options, detail, dan rekomendasi.
+- `/laundry` tidak lagi `TEMPORARY`: `PartnerCard`, `PartnerFilterBar` (select responsif + bottom sheet di mobile), pencarian, filter, empty state, dan error state dengan tombol Coba Lagi.
+- `/laundry/[partnerId]` menampilkan info usaha, deskripsi, alamat, jam operasional, minimum berat, biaya antar, badge metode, `ServiceCard` per layanan aktif, dan penjelasan saat mitra tutup. Id tidak ditemukan atau mitra nonaktif menampilkan halaman "Mitra tidak ditemukan".
+- Bagian Rekomendasi Mitra dipasang di landing page dan memakai service yang sama dengan katalog.
+- Tombol "Pilih Layanan" mengarah ke `/customer/checkout?partner=...&service=...` yang masih `TEMPORARY` sampai Fase 5B; penanda ada di kode dan dicatat di bawah.
+
+### Verifikasi tooling
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 14 file test, 61 test lulus (13 test baru untuk partner service) |
+| `npm run build` | Berhasil; 30 rute, termasuk `/laundry/[partnerId]` sebagai Partial Prerender |
+| Uji browser Edge headless lewat CDP | 12 skenario lulus, 0 error konsol |
+
+Skenario browser yang diuji: harga mulai A/B/C, pencarian, empat filter, empty state + reset, detail A (tiga layanan), detail B (tanpa Iron Only), id tidak ditemukan, mitra tutup dengan tombol nonaktif, tombol Pilih Layanan ke checkout sementara, Rekomendasi Mitra di landing, bottom sheet 360 px, dan tanpa overflow horizontal pada 360/768/1280 px.
+
+### Keputusan teknis
+
+1. `partner.service.ts` memfilter mitra aktif dengan minimal satu layanan aktif; mitra tanpa layanan aktif tidak dapat dipesan sehingga tidak ditampilkan di katalog.
+2. Halaman detail memakai Server Component yang menerima `params: Promise<...>` lalu meneruskan `partnerId` ke Client Component, sesuai panduan Next.js 16. `instant = false` dipakai karena data dibaca dari browser setelah seed siap.
+3. Filter disimpan di state halaman, bukan URL; deep-link filter tidak menjadi cakupan 5A.
+4. Tidak ada dependency baru. Rating ditandai eksplisit "Contoh" pada kartu, detail, dan rekomendasi.
+5. `PartnerCard` menerima `priority` untuk kartu pertama guna mengatasi petunjuk LCP Next.js; kartu lain tetap lazy-loaded.
+
+### Masalah tersisa
+
+- `/customer/checkout` masih `TEMPORARY` dan akan diganti pada Fase 5B.
+- Sebelas menu dashboard lain masih menunggu fase masing-masing.
+- Next.js dev sesekali mencetak petunjuk LCP untuk kartu mitra yang bukan kartu pertama setelah filter diterapkan; ini adalah saran performa, bukan error konsol dan tidak memengaruhi fungsi.

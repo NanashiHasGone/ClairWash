@@ -1,5 +1,4 @@
-// TEMPORARY: catalog page will replace this placeholder in Fase 5A.
-import { ComingSoon } from "@/components/shared/coming-soon";
+import { PartnerCatalog } from "@/components/customer/partner-catalog";
 
 export const metadata = {
   title: "Cari Laundry - ClairWash",
@@ -7,11 +6,5 @@ export const metadata = {
 };
 
 export default function LaundryPage() {
-  return (
-    <ComingSoon
-      title="Cari Laundry"
-      description="Di halaman ini nantinya Anda dapat membandingkan mitra, layanan, harga, dan metode penyerahan yang tersedia di Palangka Raya."
-      feature="katalog mitra"
-    />
-  );
+  return <PartnerCatalog />;
 }

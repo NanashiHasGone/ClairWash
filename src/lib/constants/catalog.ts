@@ -1,0 +1,28 @@
+import type { FulfillmentMethod, ServiceType } from "@/types/entities";
+
+export const SERVICE_TYPE_LABELS: Record<ServiceType, string> = {
+  wash_only: "Cuci Saja",
+  wash_and_iron: "Cuci & Setrika",
+  iron_only: "Setrika Saja",
+};
+
+export const FULFILLMENT_METHOD_LABELS: Record<FulfillmentMethod, string> = {
+  pickup_delivery: "Antar-jemput",
+  dropoff_pickup: "Drop-off & ambil",
+};
+
+export const PRICE_BAND_IDS = ["under_5000", "5000_7000", "above_7000"] as const;
+export type PriceBandId = (typeof PRICE_BAND_IDS)[number];
+
+export interface PriceBand {
+  id: PriceBandId;
+  label: string;
+  min: number;
+  max: number;
+}
+
+export const PRICE_BANDS: PriceBand[] = [
+  { id: "under_5000", label: "Di bawah Rp5.000", min: 0, max: 4_999 },
+  { id: "5000_7000", label: "Rp5.000 - Rp7.000", min: 5_000, max: 7_000 },
+  { id: "above_7000", label: "Di atas Rp7.000", min: 7_001, max: Number.MAX_SAFE_INTEGER },
+];
