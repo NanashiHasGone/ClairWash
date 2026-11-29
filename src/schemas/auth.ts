@@ -29,5 +29,11 @@ export const registerCustomerSchema = z
     path: ["confirmPassword"],
   });
 
+export const profileSchema = z.object({
+  fullName: z.string().trim().min(2, "Nama lengkap minimal 2 karakter.").max(80, "Nama lengkap maksimal 80 karakter."),
+  phone: z.string().trim().min(8, "Nomor telepon minimal 8 karakter.").max(30, "Nomor telepon maksimal 30 karakter."),
+});
+
 export type LoginInput = z.input<typeof loginSchema>;
 export type RegisterCustomerInput = z.input<typeof registerCustomerSchema>;
+export type ProfileInput = z.input<typeof profileSchema>;

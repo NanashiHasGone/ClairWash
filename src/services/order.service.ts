@@ -21,8 +21,10 @@ import {
 import { createId } from "@/lib/utils/id";
 import {
   createOrderInputSchema,
+  customerSnapshotSyncSchema,
   transitionOrderInputSchema,
   type CreateOrderInput as CreateOrderSchemaInput,
+  type CustomerSnapshotSyncInput,
   type TransitionOrderSchemaInput,
 } from "@/schemas/order";
 import type {
@@ -68,6 +70,9 @@ export interface OrderAction {
 }
 
 export interface OrderService {
+  syncCustomerSnapshots(
+    input: CustomerSnapshotSyncInput,
+  ): Result<number>;
   createOrder(input: CreateOrderInput): Result<CreateOrderResult>;
   getOrderForCustomer(
     orderId: string,
@@ -814,10 +819,58 @@ export function transitionOrder(
   });
 }
 
+function syncCustomerSnapshots(
+  input: CustomerSnapshotSyncInput,
+  container: ServiceContainer,
+): Result<number> {
+  const parsed = customerSnapshotSyncSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return err(validationError(parsed.error));
+  }
+
+  const ordersResult = container.repositories.orders.getAll();
+
+  if (!ordersResult.ok) {
+    return err(ordersResult.error);
+  }
+
+  const count = ordersResult.value.filter(
+    (order) =>
+      order.customerId === parsed.data.customerId &&
+      (order.customerNameSnapshot !== parsed.data.fullName ||
+        order.customerPhoneSnapshot !== parsed.data.phone),
+  ).length;
+
+  if (count === 0) {
+    return ok(0);
+  }
+
+  const synced = ordersResult.value.map((order) =>
+    order.customerId === parsed.data.customerId
+      ? {
+          ...order,
+          customerNameSnapshot: parsed.data.fullName,
+          customerPhoneSnapshot: parsed.data.phone,
+        }
+      : order,
+  );
+
+  const writeResult = container.repositories.orders.replaceAll(synced);
+
+  if (!writeResult.ok) {
+    return err(writeResult.error);
+  }
+
+  return ok(count);
+}
+
 export function createOrderService(
   container: ServiceContainer = createDefaultContainer(),
 ): OrderService {
   return {
+    syncCustomerSnapshots: (input: CustomerSnapshotSyncInput) =>
+      syncCustomerSnapshots(input, container),
     createOrder: (input: CreateOrderInput) => createOrder(input, container),
     getOrderForCustomer: (orderId: string, customerId: string) =>
       getOrderForCustomer(orderId, customerId, container),

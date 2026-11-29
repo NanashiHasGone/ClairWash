@@ -4,8 +4,8 @@ import {
   getDemoAccount,
 } from "@/lib/auth/demo-accounts";
 import { DEMO_PASSWORD } from "@/lib/auth/password";
-import type { AppError } from "@/lib/errors";
-import type { Result } from "@/lib/result";
+import { createError, type AppError } from "@/lib/errors";
+import { err, type Result } from "@/lib/result";
 import { createMemoryStorageAdapter } from "@/lib/storage/memory-storage.adapter";
 import { SESSION_KEY } from "@/lib/storage/storage-keys";
 import type { Session } from "@/types/entities";
@@ -174,5 +174,134 @@ describe("auth service", () => {
     );
 
     expect(unwrap(await service.getCurrentUser())?.id).toBe(loggedIn.id);
+  });
+});
+
+describe("customer profile", () => {
+  function findUserByEmail(
+    container: Awaited<ReturnType<typeof setup>>["container"],
+    email: string,
+  ) {
+    const user = unwrap(container.repositories.users.getAll()).find(
+      (item) => item.email === email,
+    );
+    if (!user) {
+      throw new Error(`Pengguna ${email} tidak ditemukan.`);
+    }
+    return user;
+  }
+
+  it("mengubah nama dan telepon tanpa mengubah email, id, dan peran", async () => {
+    const { container, service } = await setup();
+    const rani = findUserByEmail(container, getDemoAccount("customer").email);
+
+    const result = service.updateCustomerProfile(rani.id, {
+      fullName: "Rani Pratiwi Update",
+      phone: "081299990001",
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.fullName).toBe("Rani Pratiwi Update");
+      expect(result.value.phone).toBe("081299990001");
+      expect(result.value.email).toBe(rani.email);
+      expect(result.value.id).toBe(rani.id);
+      expect(result.value.role).toBe("customer");
+    }
+
+    const stored = unwrap(container.repositories.users.getById(rani.id));
+    expect(stored?.fullName).toBe("Rani Pratiwi Update");
+    expect(stored?.phone).toBe("081299990001");
+
+    const orders = unwrap(container.repositories.orders.getAll()).filter(
+      (order) => order.customerId === rani.id,
+    );
+    expect(orders.length).toBeGreaterThan(0);
+    expect(
+      orders.every(
+        (order) =>
+          order.customerNameSnapshot === "Rani Pratiwi Update" &&
+          order.customerPhoneSnapshot === "081299990001",
+      ),
+    ).toBe(true);
+  });
+
+  it("menolak nama dan telepon yang terlalu pendek", async () => {
+    const { container, service } = await setup();
+    const rani = findUserByEmail(container, getDemoAccount("customer").email);
+
+    const shortName = service.updateCustomerProfile(rani.id, {
+      fullName: "R",
+      phone: "081299990001",
+    });
+    expect(shortName.ok).toBe(false);
+    if (!shortName.ok) {
+      expect(shortName.error.code).toBe("VALIDATION_FAILED");
+      expect(shortName.error.message).toContain("Nama");
+    }
+
+    const shortPhone = service.updateCustomerProfile(rani.id, {
+      fullName: "Rani Pratiwi",
+      phone: "123",
+    });
+    expect(shortPhone.ok).toBe(false);
+    if (!shortPhone.ok) {
+      expect(shortPhone.error.message).toContain("telepon");
+    }
+  });
+
+  it("menolak pengguna tidak ada dan akun bukan pelanggan", async () => {
+    const { container, service } = await setup();
+    const admin = findUserByEmail(container, getDemoAccount("admin").email);
+
+    const missing = service.updateCustomerProfile("usr_tidak_ada", {
+      fullName: "Nama Baru",
+      phone: "081299990001",
+    });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) {
+      expect(missing.error.code).toBe("NOT_FOUND");
+    }
+
+    const wrongRole = service.updateCustomerProfile(admin.id, {
+      fullName: "Nama Baru",
+      phone: "081299990001",
+    });
+    expect(wrongRole.ok).toBe(false);
+    if (!wrongRole.ok) {
+      expect(wrongRole.error.code).toBe("FORBIDDEN");
+    }
+  });
+
+  it("menolak pelanggan yang tidak aktif", async () => {
+    const { container, service } = await setup();
+    const rani = findUserByEmail(container, getDemoAccount("customer").email);
+    unwrap(
+      container.repositories.users.update({ ...rani, status: "inactive" }),
+    );
+
+    const result = service.updateCustomerProfile(rani.id, {
+      fullName: "Nama Baru",
+      phone: "081299990001",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("FORBIDDEN");
+    }
+  });
+
+  it("meneruskan error repository saat menyimpan profil", async () => {
+    const { container, service } = await setup();
+    const rani = findUserByEmail(container, getDemoAccount("customer").email);
+    container.repositories.users.update = () => err(createError("STORAGE_CORRUPT"));
+
+    const result = service.updateCustomerProfile(rani.id, {
+      fullName: "Nama Baru",
+      phone: "081299990001",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("STORAGE_CORRUPT");
+    }
   });
 });

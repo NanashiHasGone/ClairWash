@@ -301,3 +301,48 @@ Skenario browser yang diuji: login dan dashboard dengan pesanan aktif 0004, juml
 - Pesanan customer yang sudah refunded belum memiliki halaman notifikasi; ini menjadi cakupan Fase 5D.
 - `transitionOrder` melakukan beberapa write repository tanpa transaksi; bila salah satu write gagal, write sebelumnya tidak digulung. Ini menjadi bahan keputusan saat migrasi ke backend nyata.
 - Aksi partner dan admin belum dipasang ke UI karena di luar cakupan Fase 5C; logika servisnya sudah siap dipakai Fase 6/7.
+
+## Fase 5D - Alamat, profil, dan notifikasi in-app (2026-11-29)
+
+### Perubahan
+
+- Test ditulis lebih dulu (12 skenario merah) untuk CRUD alamat, kepemilikan, validasi Zod, ketahanan salinan alamat pesanan, `updateCustomerProfile`, dan service notifikasi; baru kemudian implementasi hingga hijau.
+- `src/schemas/address.ts`, `src/schemas/notification.ts`, dan `src/schemas/auth.ts` menambah skema input alamat, id notifikasi/pengguna, dan `profileSchema` (nama + telepon; email tidak termasuk).
+- `src/services/address.service.ts` menambah `createAddress`, `updateAddress`, dan `deleteAddress`. Aktor pelanggan aktif diverifikasi sebagai pemilik; input divalidasi Zod; error repository diteruskan sebagai `Result`. Hapus alamat tidak mengubah `pickupAddress` pesanan lama.
+- `src/services/auth.service.ts` menambah `updateCustomerProfile(actorId, input)`: hanya pelanggan aktif, id/email/peran tidak berubah. Karena `validateDataIntegrity` mewajibkan snapshot identitas pesanan cocok dengan data pelanggan, profil yang diubah ikut menyelaraskan `customerNameSnapshot` dan `customerPhoneSnapshot` lewat `order.service.syncCustomerSnapshots`; harga, komisi, dan status pesanan tidak disentuh.
+- `src/services/order.service.ts` menambah `syncCustomerSnapshots` dengan validasi Zod `customerSnapshotSyncSchema`; hanya menulis ulang pesanan milik pelanggan yang bersangkutan bila snapshot benar-benar berbeda.
+- `src/services/notification.service.ts` baru: `listForUser`, `countUnreadForUser`, `getInbox`, `markAsRead`, dan `markAllAsRead`, semuanya terfilter menurut `userId` dengan validasi kepemilikan dan idempoten untuk notifikasi yang sudah dibaca.
+- `src/hooks/use-address-book.ts` dan `src/hooks/use-notifications.ts` menjadi satu-satunya jalur UI ke service; keduanya memakai `useServiceQuery` sehingga mengikuti event perubahan data lintas tab.
+- `src/providers/session-provider.tsx` menambah `updateProfile` agar nama di sidebar/header langsung segar setelah simpan; session tetap di sessionStorage.
+- `src/components/ui/confirm-dialog.tsx` menerima `showNote={false}` untuk konfirmasi hapus alamat yang tidak memerlukan alasan.
+- `/customer/addresses` tidak lagi `TEMPORARY`: daftar kartu, formulir RHF+Zod, tombol Ubah/Hapus, konfirmasi hapus, toast, skeleton, error + Coba Lagi, dan empty state.
+- `/customer/profile` tidak lagi `TEMPORARY`: formulir nama/telepon dengan error inline, email readonly disertai penjelasan, info akun, dan pintasan Kelola Alamat.
+- `src/components/layout/notification-bell.tsx` dipasang di sidebar desktop dan header mobile: badge jumlah belum dibaca, daftar notifikasi, tandai satu, tandai semua, tautan ke detail pesanan untuk customer, Escape dan klik luar, serta bottom sheet di layar kecil.
+- Penanda `TEMPORARY` pada seluruh halaman customer sudah dihapus. Penanda pada halaman partner/admin sengaja dipertahankan untuk Fase 6/7 dan tetap dicatat di sini sesuai aturan.
+
+### Verifikasi tooling
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 20 file test, 139 test lulus (20 test baru/diperluas untuk Fase 5D) |
+| `npm run build` | Berhasil; 32 rute statis/Partial Prerender |
+| Uji browser Edge headless lewat CDP | 13 skenario lulus, 0 error konsol |
+
+Skenario browser yang diuji: login dan badge dua notifikasi seed, daftar empat alamat seed, tambah/ubah/hapus alamat dengan refresh dan konfirmasi tanpa catatan, ketahanan salinan alamat pesanan 0004, error inline alamat dan profil tanpa penulisan data, ubah profil dengan email tidak berubah dan tersimpan setelah refresh, pembatalan pesanan yang menambah notifikasi, tandai satu lalu tandai semua dengan badge tersimpan, sinkronisasi dua tab, tanpa overflow 360/768/1280 px (termasuk panel notifikasi), dan regresi katalog/dashboard/detail pesanan.
+
+### Keputusan teknis
+
+1. `useAddressBook` dipilih agar tidak bentrok dengan `useCustomerAddresses` yang dipakai checkout; keduanya memanggil service yang sama.
+2. Profil diubah lewat `SessionContext.updateProfile`, bukan tulis repository langsung dari komponen, sehingga status UI dan data tetap satu arah.
+3. Snapshot identitas pelanggan pada pesanan ikut diselaraskan karena aturan integritas yang sudah ada mewajibkannya. Ini bukan perubahan harga/komisi/status; salinan alamat dan riwayat status tetap dibekukan. Keputusan ini perlu ditinjau ulang bila snapshot di masa depan diubah menjadi catatan historis murni.
+4. `ConfirmDialog` diberi opsi `showNote` agar tombol konfirmasi tidak meminta alasan pada hapus alamat; perilaku dialog lain tidak berubah.
+5. Lonceng memakai dua instance dengan `placement` berbeda (sidebar dan header); keduanya memakai hook/service yang sama dan tidak menyimpan data bisnis di JSX.
+6. Tidak ada dependency baru. Halaman pembaca data memakai `instant = false` dan Suspense sesuai pola Next.js 16.
+
+### Masalah tersisa
+
+- Halaman partner/admin masih `TEMPORARY` dan menjadi cakupan Fase 6/7.
+- `createOrder`, `transitionOrder`, dan `updateCustomerProfile` melakukan beberapa write repository tanpa transaksi; bila salah satu gagal, write sebelumnya tidak digulung. Ini menjadi bahan keputusan saat migrasi ke backend nyata.
+- Aksi partner dan admin pada pesanan masih tersedia di service tetapi belum dipasang ke UI.

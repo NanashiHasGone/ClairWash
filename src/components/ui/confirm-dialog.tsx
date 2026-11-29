@@ -13,6 +13,7 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   noteLabel?: string;
   requiresNote?: boolean;
+  showNote?: boolean;
   isSubmitting?: boolean;
   onConfirm: (note?: string) => void;
   onClose: () => void;
@@ -26,6 +27,7 @@ export function ConfirmDialog({
   cancelLabel = "Kembali",
   noteLabel,
   requiresNote = false,
+  showNote = true,
   isSubmitting = false,
   onConfirm,
   onClose,
@@ -57,7 +59,8 @@ export function ConfirmDialog({
   }
 
   const trimmedNote = note.trim();
-  const canConfirm = !isSubmitting && (!requiresNote || trimmedNote.length > 0);
+  const canConfirm =
+    !isSubmitting && (!showNote || !requiresNote || trimmedNote.length > 0);
 
   const handleConfirm = () => {
     onConfirm(trimmedNote || undefined);
@@ -99,18 +102,20 @@ export function ConfirmDialog({
           {description}
         </p>
 
-        <div className="mt-5">
-          <Textarea
-            label={noteLabel ?? (requiresNote ? "Alasan" : "Alasan (opsional)")}
-            name="confirm-note"
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            maxLength={300}
-            placeholder={requiresNote ? "Tuliskan alasan Anda" : "Boleh dikosongkan"}
-            hint={requiresNote ? "Alasan wajib diisi." : undefined}
-            disabled={isSubmitting}
-          />
-        </div>
+        {showNote ? (
+          <div className="mt-5">
+            <Textarea
+              label={noteLabel ?? (requiresNote ? "Alasan" : "Alasan (opsional)")}
+              name="confirm-note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              maxLength={300}
+              placeholder={requiresNote ? "Tuliskan alasan Anda" : "Boleh dikosongkan"}
+              hint={requiresNote ? "Alasan wajib diisi." : undefined}
+              disabled={isSubmitting}
+            />
+          </div>
+        ) : null}
 
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button

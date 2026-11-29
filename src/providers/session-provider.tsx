@@ -9,12 +9,13 @@ import {
   type ReactNode,
 } from "react";
 import { useApp } from "@/hooks/use-app";
-import type { Result } from "@/lib/result";
+import { createError } from "@/lib/errors";
+import { err, type Result } from "@/lib/result";
 import {
   createAuthService,
   type AuthService,
 } from "@/services/auth.service";
-import type { RegisterCustomerInput } from "@/schemas/auth";
+import type { ProfileInput, RegisterCustomerInput } from "@/schemas/auth";
 import type { User } from "@/types/entities";
 
 export interface SessionContextValue {
@@ -23,6 +24,7 @@ export interface SessionContextValue {
   signIn: (email: string, password: string) => Promise<Result<User>>;
   signOut: () => Result<void>;
   signUp: (input: RegisterCustomerInput) => Promise<Result<User>>;
+  updateProfile: (input: ProfileInput) => Result<User>;
 }
 
 export const SessionContext = createContext<SessionContextValue | null>(null);
@@ -105,6 +107,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [service],
   );
 
+  const updateProfile = useCallback(
+    (input: ProfileInput) => {
+      if (!state.user) {
+        return err(createError("FORBIDDEN", "Masuk untuk mengubah profil."));
+      }
+
+      const result = service.updateCustomerProfile(state.user.id, input);
+
+      if (result.ok) {
+        setState((current) => ({ ...current, user: result.value }));
+      }
+
+      return result;
+    },
+    [service, state.user],
+  );
+
   const value = useMemo(
     () => ({
       user: state.user,
@@ -112,8 +131,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       signIn,
       signOut,
       signUp,
+      updateProfile,
     }),
-    [app.isReady, signIn, signOut, signUp, state.initialized, state.user],
+    [
+      app.isReady,
+      signIn,
+      signOut,
+      signUp,
+      state.initialized,
+      state.user,
+      updateProfile,
+    ],
   );
 
   return (

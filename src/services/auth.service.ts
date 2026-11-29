@@ -1,4 +1,4 @@
-import type { ZodError } from "zod";
+import { z, type ZodError } from "zod";
 import { hashPassword } from "@/lib/auth/password";
 import { createError, type AppError } from "@/lib/errors";
 import { err, ok, type Result } from "@/lib/result";
@@ -11,12 +11,17 @@ import { nowIso } from "@/lib/utils/date";
 import { createId } from "@/lib/utils/id";
 import {
   loginSchema,
+  profileSchema,
   registerCustomerSchema,
   type LoginInput,
+  type ProfileInput,
   type RegisterCustomerInput,
 } from "@/schemas/auth";
 import type { Credentials, Session, User } from "@/types/entities";
 import { createDefaultContainer, type ServiceContainer } from "./container";
+import { createOrderService } from "./order.service";
+
+const userIdSchema = z.string().trim().min(1);
 
 function validationError(error: ZodError): AppError {
   return createError(
@@ -29,6 +34,7 @@ export interface AuthService {
   login(input: LoginInput): Promise<Result<User>>;
   logout(): Result<void>;
   registerCustomer(input: RegisterCustomerInput): Promise<Result<User>>;
+  updateCustomerProfile(actorId: string, input: ProfileInput): Result<User>;
   getCurrentUser(): Promise<Result<User | null>>;
 }
 
@@ -177,6 +183,65 @@ export function createAuthService(
       }
 
       return ok(user);
+    },
+
+    updateCustomerProfile(actorId: string, input: ProfileInput): Result<User> {
+      const parsedId = userIdSchema.safeParse(actorId);
+
+      if (!parsedId.success) {
+        return err(validationError(parsedId.error));
+      }
+
+      const parsed = profileSchema.safeParse(input);
+
+      if (!parsed.success) {
+        return err(validationError(parsed.error));
+      }
+
+      const userResult = userRepository.getById(parsedId.data);
+
+      if (!userResult.ok) {
+        return err(userResult.error);
+      }
+
+      const user = userResult.value;
+
+      if (!user) {
+        return err(createError("NOT_FOUND", "Pengguna tidak ditemukan."));
+      }
+
+      if (user.role !== "customer" || user.status !== "active") {
+        return err(
+          createError(
+            "FORBIDDEN",
+            "Hanya pelanggan aktif yang dapat mengubah profil.",
+          ),
+        );
+      }
+
+      const updated = userRepository.update({
+        ...user,
+        fullName: parsed.data.fullName,
+        phone: parsed.data.phone,
+        updatedAt: nowIso(),
+      });
+
+      if (!updated.ok) {
+        return err(updated.error);
+      }
+
+      // Order snapshots mirror the current customer identity so data integrity checks stay valid.
+      const synced = createOrderService(container).syncCustomerSnapshots({
+        customerId: user.id,
+        fullName: updated.value.fullName,
+        phone: updated.value.phone,
+      });
+
+      if (!synced.ok) {
+        return err(synced.error);
+      }
+
+      return updated;
     },
 
     async getCurrentUser(): Promise<Result<User | null>> {

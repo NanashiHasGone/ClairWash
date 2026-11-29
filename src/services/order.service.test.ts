@@ -16,6 +16,7 @@ import { createContainer, type ServiceContainer } from "./container";
 import {
   applyOrderTransition,
   createOrder,
+  createOrderService,
   getAllowedActions,
   getOrderDetailForCustomer,
   getOrderForCustomer,
@@ -958,5 +959,76 @@ describe("customer order queries", () => {
     expect(
       unwrap(getOrderDetailForCustomer("ord_tidak_ada", rani.id, container)),
     ).toBeNull();
+  });
+});
+
+describe("customer snapshot sync", () => {
+  it("menyelaraskan snapshot identitas pelanggan pada semua pesanannya", async () => {
+    const container = await setup();
+    const rani = findUser(container, "customer@clairwash.demo");
+    const service = createOrderService(container);
+    unwrap(
+      container.repositories.users.update({
+        ...rani,
+        fullName: "Rani Pratiwi Update",
+        phone: "081299990001",
+      }),
+    );
+
+    const count = unwrap(
+      service.syncCustomerSnapshots({
+        customerId: rani.id,
+        fullName: "Rani Pratiwi Update",
+        phone: "081299990001",
+      }),
+    );
+
+    expect(count).toBe(2);
+    const orders = unwrap(container.repositories.orders.getAll()).filter(
+      (order) => order.customerId === rani.id,
+    );
+    expect(
+      orders.every(
+        (order) =>
+          order.customerNameSnapshot === "Rani Pratiwi Update" &&
+          order.customerPhoneSnapshot === "081299990001",
+      ),
+    ).toBe(true);
+    expect(validateDataIntegrity(snapshotData(container)).ok).toBe(true);
+  });
+
+  it("tidak mengubah pesanan pelanggan lain dan menolak input tidak valid", async () => {
+    const container = await setup();
+    const rani = findUser(container, "customer@clairwash.demo");
+    const dimas = findUser(container, "customer2@clairwash.demo");
+    const service = createOrderService(container);
+    const before = unwrap(container.repositories.orders.getAll()).filter(
+      (order) => order.customerId === dimas.id,
+    );
+
+    expect(
+      unwrap(
+        service.syncCustomerSnapshots({
+          customerId: rani.id,
+          fullName: "Rani Pratiwi",
+          phone: rani.phone,
+        }),
+      ),
+    ).toBe(0);
+
+    const invalid = service.syncCustomerSnapshots({
+      customerId: rani.id,
+      fullName: "R",
+      phone: "123",
+    });
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) {
+      expect(invalid.error.code).toBe("VALIDATION_FAILED");
+    }
+
+    const after = unwrap(container.repositories.orders.getAll()).filter(
+      (order) => order.customerId === dimas.id,
+    );
+    expect(JSON.stringify(after)).toBe(JSON.stringify(before));
   });
 });

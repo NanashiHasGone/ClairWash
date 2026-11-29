@@ -15,6 +15,14 @@ const pickupAddressInputSchema = z.object({
   notes: z.string().trim().max(300, "Catatan maksimal 300 karakter.").optional(),
 });
 
+export const customerSnapshotSyncSchema = z.object({
+  customerId: z.string().trim().min(1, "Pelanggan wajib diisi."),
+  fullName: z.string().trim().min(2, "Nama lengkap minimal 2 karakter."),
+  phone: z.string().trim().min(8, "Nomor telepon minimal 8 karakter."),
+});
+
+export type CustomerSnapshotSyncInput = z.input<typeof customerSnapshotSyncSchema>;
+
 export const createOrderInputSchema = z
   .object({
     customerId: z.string().trim().min(1, "Pelanggan wajib diisi."),

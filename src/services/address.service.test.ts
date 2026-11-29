@@ -74,3 +74,162 @@ describe("address service", () => {
     }
   });
 });
+
+describe("address mutations", () => {
+  const validInput = {
+    label: "Kantor",
+    recipientName: "Rani Pratiwi",
+    phone: "0812-0000-0099",
+    fullAddress: "Jl. Contoh Kantor No. 9, Jekan Raya",
+  };
+
+  it("menambah alamat untuk pelanggan yang masuk", async () => {
+    const container = await setup();
+    const rani = findCustomer(container, "customer@clairwash.demo");
+    const service = createAddressService(container);
+    const before = unwrap(service.listForCustomer(rani.id)).length;
+
+    const created = unwrap(service.createAddress(rani.id, validInput));
+
+    expect(created.id).toMatch(/^adr_/);
+    expect(created.customerId).toBe(rani.id);
+    expect(created.label).toBe(validInput.label);
+    expect(unwrap(service.listForCustomer(rani.id))).toHaveLength(before + 1);
+  });
+
+  it("menolak input alamat yang tidak valid", async () => {
+    const container = await setup();
+    const rani = findCustomer(container, "customer@clairwash.demo");
+    const service = createAddressService(container);
+
+    const emptyLabel = service.createAddress(rani.id, {
+      ...validInput,
+      label: "   ",
+    });
+    expect(emptyLabel.ok).toBe(false);
+    if (!emptyLabel.ok) {
+      expect(emptyLabel.error.code).toBe("VALIDATION_FAILED");
+    }
+
+    const shortPhone = service.createAddress(rani.id, {
+      ...validInput,
+      phone: "123",
+    });
+    expect(shortPhone.ok).toBe(false);
+    if (!shortPhone.ok) {
+      expect(shortPhone.error.message).toContain("telepon");
+    }
+  });
+
+  it("mengubah alamat milik sendiri dan menyimpannya", async () => {
+    const container = await setup();
+    const rani = findCustomer(container, "customer@clairwash.demo");
+    const service = createAddressService(container);
+    const address = unwrap(service.listForCustomer(rani.id))[0];
+
+    if (!address) {
+      throw new Error("Alamat seed Rani tidak ditemukan.");
+    }
+
+    const updated = unwrap(
+      service.updateAddress(rani.id, address.id, {
+        ...validInput,
+        label: "Kos Baru",
+      }),
+    );
+
+    expect(updated.id).toBe(address.id);
+    expect(updated.customerId).toBe(rani.id);
+    expect(updated.label).toBe("Kos Baru");
+    expect(
+      unwrap(container.repositories.addresses.getById(address.id))?.label,
+    ).toBe("Kos Baru");
+  });
+
+  it("pelanggan lain tidak dapat mengubah atau menghapus alamat", async () => {
+    const container = await setup();
+    const rani = findCustomer(container, "customer@clairwash.demo");
+    const dimas = findCustomer(container, "customer2@clairwash.demo");
+    const service = createAddressService(container);
+    const address = unwrap(service.listForCustomer(rani.id))[0];
+
+    if (!address) {
+      throw new Error("Alamat seed Rani tidak ditemukan.");
+    }
+
+    const update = service.updateAddress(dimas.id, address.id, validInput);
+    expect(update.ok).toBe(false);
+    if (!update.ok) {
+      expect(update.error.code).toBe("FORBIDDEN");
+    }
+
+    const remove = service.deleteAddress(dimas.id, address.id);
+    expect(remove.ok).toBe(false);
+    if (!remove.ok) {
+      expect(remove.error.code).toBe("FORBIDDEN");
+    }
+
+    expect(
+      unwrap(container.repositories.addresses.getById(address.id))?.label,
+    ).toBe(address.label);
+  });
+
+  it("menolak alamat yang tidak ada", async () => {
+    const container = await setup();
+    const rani = findCustomer(container, "customer@clairwash.demo");
+    const service = createAddressService(container);
+
+    const update = service.updateAddress(rani.id, "adr_tidak_ada", validInput);
+    expect(update.ok).toBe(false);
+    if (!update.ok) {
+      expect(update.error.code).toBe("NOT_FOUND");
+    }
+
+    const remove = service.deleteAddress(rani.id, "adr_tidak_ada");
+    expect(remove.ok).toBe(false);
+    if (!remove.ok) {
+      expect(remove.error.code).toBe("NOT_FOUND");
+    }
+  });
+
+  it("menghapus alamat tanpa mengubah salinan alamat pada pesanan", async () => {
+    const container = await setup();
+    const rani = findCustomer(container, "customer@clairwash.demo");
+    const service = createAddressService(container);
+    const order = unwrap(container.repositories.orders.getAll()).find((item) =>
+      item.orderCode.endsWith("-0001"),
+    );
+
+    if (!order?.pickupAddress) {
+      throw new Error("Salinan alamat pesanan 0001 tidak ditemukan.");
+    }
+
+    const snapshotBefore = JSON.stringify(order.pickupAddress);
+    const address = unwrap(service.listForCustomer(rani.id))[0];
+    if (!address) {
+      throw new Error("Alamat seed Rani tidak ditemukan.");
+    }
+
+    expect(unwrap(service.deleteAddress(rani.id, address.id))).toBeUndefined();
+    expect(
+      unwrap(container.repositories.addresses.getById(address.id)),
+    ).toBeNull();
+
+    const stored = unwrap(container.repositories.orders.getById(order.id));
+    expect(JSON.stringify(stored?.pickupAddress)).toBe(snapshotBefore);
+  });
+
+  it("meneruskan error repository saat menulis", async () => {
+    const container = await setup();
+    const rani = findCustomer(container, "customer@clairwash.demo");
+    const service = createAddressService(container);
+    container.repositories.addresses.create = () =>
+      err(createError("STORAGE_CORRUPT"));
+
+    const result = service.createAddress(rani.id, validInput);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("STORAGE_CORRUPT");
+    }
+  });
+});

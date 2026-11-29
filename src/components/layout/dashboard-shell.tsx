@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { LogOut, MoreHorizontal } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { NotificationBell } from "@/components/layout/notification-bell";
 import { useSession } from "@/hooks/use-session";
 import { useToast } from "@/hooks/use-toast";
 import { APP_NAME } from "@/lib/constants/config";
@@ -80,6 +81,9 @@ export function DashboardShell({ title, children }: DashboardShellProps) {
         <nav aria-label={`Navigasi ${title}`} className="mt-6 flex-1 space-y-1">
           {items.map((item) => renderNavItem(item))}
         </nav>
+        <div className="mb-1 space-y-1 border-t border-line-200 pt-3">
+          <NotificationBell placement="sidebar" />
+        </div>
         <button
           type="button"
           onClick={handleLogout}
@@ -95,14 +99,17 @@ export function DashboardShell({ title, children }: DashboardShellProps) {
           <p className="text-base font-bold text-navy-900">{title}</p>
           <p className="text-xs text-body">{user.fullName}</p>
         </div>
-        <button
-          type="button"
-          onClick={handleLogout}
-          aria-label="Keluar dari akun"
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control border border-line-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
-        >
-          <LogOut aria-hidden="true" className="h-5 w-5" />
-        </button>
+        <div className="flex items-center gap-2">
+          <NotificationBell placement="header" />
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Keluar dari akun"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control border border-line-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+          >
+            <LogOut aria-hidden="true" className="h-5 w-5" />
+          </button>
+        </div>
       </header>
 
       {isMoreOpen && overflowItems.length > 0 ? (
