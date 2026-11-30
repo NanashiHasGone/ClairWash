@@ -98,6 +98,7 @@ describe("payment service", () => {
         addressId: address.id,
         scheduledAt: jakartaIso(jakartaParts(seedTime), 1, 10),
         paymentMethod: "digital_simulated",
+        now: seedTime,
       },
       container,
     );

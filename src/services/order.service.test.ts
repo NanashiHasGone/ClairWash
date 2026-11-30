@@ -106,7 +106,10 @@ function submit(
   container: ServiceContainer,
   overrides: Partial<CreateOrderInput> = {},
 ): Result<CreateOrderResult, AppError> {
-  return createOrder({ ...baseInput(container), ...overrides }, container);
+  return createOrder(
+    { ...baseInput(container), now: seedTime, ...overrides },
+    container,
+  );
 }
 
 function snapshotData(container: ServiceContainer): ClairWashData {
@@ -475,6 +478,7 @@ describe("order service createOrder", () => {
     const result = createOrder(
       {
         ...baseInput(container),
+        now: seedTime,
         addressId: undefined,
         pickupAddress: {
           recipientName: "Rani Pratiwi",
@@ -499,6 +503,7 @@ describe("order service createOrder", () => {
     const container = await setup();
     const injected = {
       ...baseInput(container),
+      now: seedTime,
       totalPrice: 1,
       commissionRate: 99,
       partnerNetAmount: 2,
