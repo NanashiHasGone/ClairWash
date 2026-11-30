@@ -1,17 +1,19 @@
-// TEMPORARY: platform settings and demo tools will be implemented in a later phase.
+import { AdminDemoTools } from "@/components/admin/admin-demo-tools";
+import { AdminSettings } from "@/components/admin/admin-settings";
+
 // RoleGuard withholds this segment until the client session is resolved.
 export const instant = false;
 
-import { ComingSoon } from "@/components/shared/coming-soon";
+export const metadata = {
+  title: "Pengaturan - ClairWash",
+  description: "Tarif komisi, data demo, ekspor, impor, dan reset prototype.",
+};
 
 export default function AdminSettingsPage() {
   return (
-    <ComingSoon
-      title="Pengaturan Platform"
-      description="Tarif komisi, data demo, dan alat reset akan tersedia di sini."
-      feature="pengaturan platform"
-      backHref="/admin/dashboard"
-      backLabel="Kembali ke Dashboard"
-    />
+    <div className="mx-auto max-w-4xl space-y-6">
+      <AdminSettings />
+      <AdminDemoTools />
+    </div>
   );
 }

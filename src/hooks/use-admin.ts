@@ -9,6 +9,7 @@ import {
   type AdminPartnerRow,
   type AdminPaymentOverview,
 } from "@/services/admin.service";
+import type { AdminSettingsInput } from "@/schemas/admin";
 import type { CustomerOrderDetail } from "@/services/order.service";
 import type { Order, PlatformSettings } from "@/types/entities";
 import {
@@ -142,6 +143,8 @@ export function useAdminMutations() {
         service.setUserActive(actorUserId, userId, isActive),
       markPaymentPaid: (actorUserId: string, paymentId: string) =>
         service.markPaymentPaid(actorUserId, paymentId),
+      updateSettings: (actorUserId: string, input: AdminSettingsInput) =>
+        service.updateSettings(actorUserId, input),
     }),
     [service],
   );

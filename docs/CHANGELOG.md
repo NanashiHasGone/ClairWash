@@ -611,3 +611,55 @@ Fase 6.5B selesai. Fase 6.5C (hook UI, pratinjau harga kartu mitra, dan alur pem
 6. Periksa tampilan pada lebar 360 px, 768 px, dan 1280 px.
 
 Status uji manual: **BELUM DIUJI** (tidak ada browser interaktif di harness; checklist dipakai pada Review Gate oleh pengguna).
+
+## Fase 7 - Dashboard admin dan alat demo (2026-11-30)
+
+### Perubahan
+
+- `src/services/admin.service.ts`: orkestrasi admin baru untuk statistik, daftar pesanan, detail pesanan, daftar mitra/pelanggan/transaksi, toggel aktif, tandai lunas, pengaturan, ekspor, impor, reset, dan isi ulang seed. Semua aksi memakai `Result`, `Zod`, `validateDataIntegrity`, dan pemeriksaan admin aktif.
+- `src/services/order.service.ts`: `getOrderDetailForAdmin` memakai ulang `buildOrderDetail`; `CustomerOrderDetail` kini membawa seluruh `adjustments` secara kronologis selain `adjustment` terpilih.
+- `src/services/payment.service.ts`: `buildMarkedPaidPayment` dipakai ulang oleh simulasi pembayaran dan penandaan lunas admin agar payment digital tetap memiliki `reference` saat `paid`.
+- `src/schemas/admin.ts` dan `src/schemas/entities.ts`: schema input pengaturan serta `clairWashDataSchema` yang mencakup `orderAdjustments` untuk ekspor/impor penuh.
+- `src/hooks/use-admin.ts`, `src/hooks/use-admin-data-tools.ts`: hook query/mutasi admin dan alat demo; impor/reset mengakhiri sesi lalu mengarahkan ke `/login?next=/admin/settings`.
+- `src/lib/utils/admin-table.ts`: util pencarian multi-kata, filter status, dan pagination yang dipakai semua tabel admin.
+- Halaman `/admin/dashboard`, `/admin/orders`, `/admin/orders/[orderId]`, `/admin/partners`, `/admin/customers`, `/admin/payments`, dan `/admin/settings` menggantikan `ComingSoon`.
+- Komponen admin: grid 8 `StatCard`, tabel responsif dengan kartu pada mobile, detail pesanan dengan timeline/riwayat penimbangan/aksi batal beralasan, tabel mitra/pelanggan/transaksi, formulir pengaturan React Hook Form + Zod, dan kartu **Alat Demo** berbingkai kuning dengan tombol Reset merah.
+- `src/components/shared/coming-soon.tsx` dihapus karena tidak lagi dipakai; tidak ada penanda `TEMPORARY` atau `ComingSoon` yang tersisa di `src/`.
+
+### Keputusan teknis
+
+- Statistik dan pendapatan memakai `summarizePartnerEarnings` dari `pricing.service.ts`, sehingga hanya pesanan `completed` yang dihitung. `Payment` tidak dijumlahkan sebagai pendapatan.
+- Aksi admin tetap berasal dari `getAllowedActions`. Pembatalan pada `awaiting_customer_approval` memakai entri `cancel` yang sudah ada dengan `requiresNote`, tanpa menambah transisi baru.
+- `commissionRate` disimpan sebagai persen (`10`), sehingga schema pengaturan membatasi rentang `0` sampai `100`. Perubahan hanya berlaku untuk pesanan baru karena angka lama dibekukan sebagai snapshot.
+- Ekspor/impor/reset memakai `ClairWashData` lengkap termasuk `orderAdjustments`; impor divalidasi dengan `clairWashDataSchema`, `validateDataIntegrity`, dan `SCHEMA_VERSION`. Data yang diimpor atau direset mengganti seluruh repository lokal.
+- Tidak ada dependency baru, backend, payment gateway asli, API peta, atau WhatsApp yang ditambahkan.
+
+### Pengujian
+
+- `src/services/admin.service.test.ts`: statistik seed (5 order, 3 aktif, 1 completed, Rp38.000, komisi Rp2.800, bersih Rp25.200, ongkir Rp10.000), penolakan aktor non-admin, detail admin dengan penyesuaian, toggle mitra/pelanggan, pembayaran unpaid menjadi lunas, pengaturan tanpa mengubah snapshot lama, serta ekspor/impor/reset yang mencakup `order-adjustments`.
+- `src/services/order.service.test.ts`: detail admin untuk pesanan mana pun dan penolakan akses untuk pelanggan; detail membawa riwayat penimbangan lengkap.
+- `src/lib/utils/admin-table.test.ts`: pencarian beberapa kata, filter status, dan pagination.
+- Komponen admin: daftar pesanan (filter dan pindah halaman), detail pesanan (status menunggu, berat, riwayat, konfirmasi pembatalan beralasan), daftar mitra (konfirmasi nonaktif), daftar pelanggan (aktivasi kembali), daftar transaksi (tandai lunas setelah konfirmasi), formulir pengaturan (koma desimal dan batas 100 persen), serta alat demo (ekspor, impor, reset, isi ulang).
+- Tidak ada test lama yang dihapus atau dilemahkan. Baseline 6.5C 30 file/232 test menjadi 39 file/257 test.
+
+### Verifikasi
+
+| Perintah | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 39 file test, 257 test lulus |
+| `npm run build` | Berhasil; 34 rute statis/Partial Prerender |
+
+### Acceptance criteria
+
+| Kriteria | Status |
+| --- | --- |
+| Detail admin menampilkan berat perkiraan/aktual, riwayat penyesuaian, dan status `awaiting_customer_approval` | LULUS (test komponen dan service) |
+| Admin membatalkan pesanan `awaiting_customer_approval` dengan alasan wajib | LULUS (test komponen, aturan `requiresNote`) |
+| Statistik/pendapatan hanya dari `Order completed` | LULUS (test service) |
+| Ekspor/impor/reset mencakup `order-adjustments` | LULUS (test service) |
+| Semua halaman admin tidak lagi `ComingSoon` | LULUS (pencarian source dan build 34 rute) |
+| Uji manual interaksi browser dan responsivitas 360/768/1280 px | BELUM DIUJI (harness tanpa browser interaktif) |
+
+Fase 7 selesai pada cabang `fase-7-admin`. Belum ada merge ke `master`; uji manual dan Review Gate pengguna masih menunggu.
