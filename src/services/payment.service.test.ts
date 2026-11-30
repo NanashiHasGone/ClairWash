@@ -10,8 +10,10 @@ import { createOrder } from "./order.service";
 import {
   buildCashPayment,
   buildRefundedPayment,
+  createAdjustmentPayment,
   createInitialPayment,
   createPaymentService,
+  deriveOrderPaymentStatus,
 } from "./payment.service";
 
 const seedTime = new Date("2026-11-29T09:00:00.000Z");
@@ -170,6 +172,159 @@ describe("payment service", () => {
     expect(failed.ok).toBe(false);
     if (!failed.ok) {
       expect(failed.error.code).toBe("STORAGE_CORRUPT");
+    }
+  });
+});
+
+describe("adjustment payments", () => {
+  const paidPayment: Payment = {
+    id: "pay_initial",
+    orderId: "ord_1",
+    kind: "initial",
+    method: "digital_simulated",
+    amount: 38_000,
+    status: "paid",
+    reference: "SIM-0001",
+    createdAt: "2026-11-29T01:00:00.000Z",
+  };
+  const unpaidPayment: Payment = {
+    ...paidPayment,
+    id: "pay_unpaid",
+    amount: 18_000,
+    status: "unpaid",
+  };
+  const topUpPayment: Payment = {
+    ...unpaidPayment,
+    id: "pay_topup",
+    kind: "top_up",
+    amount: 7_000,
+  };
+  const refundPayment: Payment = {
+    ...paidPayment,
+    id: "pay_refund",
+    kind: "partial_refund",
+    amount: 7_000,
+    status: "refunded",
+  };
+
+  it("mengagregasi status pembayaran dari seluruh kind", () => {
+    expect(deriveOrderPaymentStatus([unpaidPayment])).toBe("unpaid");
+    expect(deriveOrderPaymentStatus([paidPayment])).toBe("paid");
+    expect(deriveOrderPaymentStatus([paidPayment, topUpPayment])).toBe("unpaid");
+    expect(
+      deriveOrderPaymentStatus([
+        { ...paidPayment, status: "paid" },
+        { ...topUpPayment, status: "paid" },
+      ]),
+    ).toBe("paid");
+    expect(
+      deriveOrderPaymentStatus([{ ...unpaidPayment, status: "failed" }]),
+    ).toBe("failed");
+    expect(
+      deriveOrderPaymentStatus([{ ...paidPayment, status: "refunded" }]),
+    ).toBe("refunded");
+    expect(deriveOrderPaymentStatus([paidPayment, refundPayment])).toBe("paid");
+    expect(deriveOrderPaymentStatus([unpaidPayment, refundPayment])).toBe(
+      "unpaid",
+    );
+  });
+
+  it("membangun top_up unpaid dan partial_refund dengan referensi simulasi", () => {
+    const order = {
+      id: "ord_1",
+      orderCode: "CW-20261129-0001",
+      paymentMethod: "digital_simulated" as const,
+    };
+    const topUp = createAdjustmentPayment({
+      kind: "top_up",
+      order,
+      amount: 7_000,
+      now: seedTime,
+      recordedBy: "usr_1",
+    });
+    const refund = createAdjustmentPayment({
+      kind: "partial_refund",
+      order,
+      amount: 7_000,
+      now: seedTime,
+    });
+
+    expect(topUp).toMatchObject({
+      kind: "top_up",
+      status: "unpaid",
+      amount: 7_000,
+      reference: "TOP-0001",
+      recordedBy: "usr_1",
+      createdAt: seedTime.toISOString(),
+    });
+    expect(topUp.paidAt).toBeUndefined();
+    expect(topUp.refundedAt).toBeUndefined();
+    expect(refund).toMatchObject({
+      kind: "partial_refund",
+      status: "refunded",
+      amount: 7_000,
+      reference: "REF-0001",
+      refundedAt: seedTime.toISOString(),
+    });
+  });
+
+  it("mensimulasikan kekurangan pembayaran tanpa mengubah payment awal", async () => {
+    const container = await setup();
+    const order = findOrder(container, (item) => item.orderCode.endsWith("0001"));
+    const topUp = createAdjustmentPayment({
+      kind: "top_up",
+      order,
+      amount: 7_000,
+      now: seedTime,
+    });
+    expect(unwrap(container.repositories.payments.create(topUp)).id).toBe(
+      topUp.id,
+    );
+
+    const service = createPaymentService(container);
+    const pending = unwrap(service.getPendingTopUpForOrder(order.id));
+    expect(pending?.id).toBe(topUp.id);
+
+    const result = unwrap(
+      service.simulateTopUpPayment(order.id, {
+        now: seedTime,
+        recordedBy: "customer@clairwash.demo",
+      }),
+    );
+
+    expect(result.payment.status).toBe("paid");
+    expect(result.payment.reference).toBe("TOP-0001");
+    expect(result.order.paymentStatus).toBe("paid");
+    const initial = unwrap(container.repositories.payments.getAll()).find(
+      (item) => item.kind === "initial",
+    );
+    expect(initial?.status).toBe("paid");
+    expect(
+      unwrap(service.getPendingTopUpForOrder(order.id)),
+    ).toBeNull();
+  });
+
+  it("memilih top_up ketika simulasi digital dipanggil", async () => {
+    const container = await setup();
+    const order = findOrder(container, (item) => item.orderCode.endsWith("0001"));
+    const topUp = createAdjustmentPayment({
+      kind: "top_up",
+      order,
+      amount: 7_000,
+      now: seedTime,
+    });
+    unwrap(container.repositories.payments.create(topUp));
+    const service = createPaymentService(container);
+
+    const result = unwrap(
+      service.simulateDigitalPayment(order.id, { now: seedTime }),
+    );
+
+    expect(result.payment.id).toBe(topUp.id);
+    const repeated = service.simulateDigitalPayment(order.id, { now: seedTime });
+    expect(repeated.ok).toBe(false);
+    if (!repeated.ok) {
+      expect(repeated.error.code).toBe("CONFLICT");
     }
   });
 });

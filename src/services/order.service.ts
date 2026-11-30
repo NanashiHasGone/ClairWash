@@ -45,6 +45,7 @@ import {
   buildCashPayment,
   buildRefundedPayment,
   createInitialPayment,
+  deriveOrderPaymentStatus,
 } from "./payment.service";
 import {
   calculatePrice,
@@ -875,33 +876,43 @@ export function transitionOrder(
     return err(transitioned.error);
   }
 
-  const payment = store.payments.find((item) => item.orderId === order.id);
+  const orderPayments = store.payments.filter(
+    (item) => item.orderId === order.id,
+  );
 
-  if (!payment) {
+  if (orderPayments.length === 0) {
     return err(
       createError("DATA_INTEGRITY", "Pembayaran pesanan tidak ditemukan."),
     );
   }
 
-  let updatedOrder = transitioned.value.order;
-  let updatedPayment = payment;
+  const primaryPayment =
+    orderPayments.find((item) => item.kind === "initial") ?? orderPayments[0];
+  let updatedPayments = orderPayments;
 
-  if (
-    (data.to === "rejected" || data.to === "cancelled") &&
-    payment.status === "paid"
-  ) {
-    updatedPayment = buildRefundedPayment(payment, timestamp, actorUser.id);
-    updatedOrder = { ...updatedOrder, paymentStatus: "refunded" };
+  if (data.to === "rejected" || data.to === "cancelled") {
+    updatedPayments = orderPayments.map((item) =>
+      item.kind !== "partial_refund" && item.status === "paid"
+        ? buildRefundedPayment(item, timestamp, actorUser.id)
+        : item,
+    );
   }
 
-  if (
-    data.to === "completed" &&
-    order.paymentMethod === "cash" &&
-    payment.status !== "paid"
-  ) {
-    updatedPayment = buildCashPayment(payment, timestamp, actorUser.id);
-    updatedOrder = { ...updatedOrder, paymentStatus: "paid" };
+  if (data.to === "completed" && order.paymentMethod === "cash") {
+    updatedPayments = updatedPayments.map((item) =>
+      item.status === "unpaid"
+        ? buildCashPayment(item, timestamp, actorUser.id)
+        : item,
+    );
   }
+
+  const updatedPayment =
+    updatedPayments.find((item) => item.id === primaryPayment.id) ??
+    primaryPayment;
+  const updatedOrder: Order = {
+    ...transitioned.value.order,
+    paymentStatus: deriveOrderPaymentStatus(updatedPayments),
+  };
 
   const notifications = buildTransitionNotifications(
     updatedOrder,
@@ -914,8 +925,8 @@ export function transitionOrder(
     orders: store.orders.map((item) =>
       item.id === updatedOrder.id ? updatedOrder : item,
     ),
-    payments: store.payments.map((item) =>
-      item.id === updatedPayment.id ? updatedPayment : item,
+    payments: store.payments.map(
+      (item) => updatedPayments.find((payment) => payment.id === item.id) ?? item,
     ),
     orderHistory: [...store.orderHistory, transitioned.value.history],
     notifications: [...store.notifications, ...notifications],
@@ -933,7 +944,9 @@ export function transitionOrder(
 
   const writes: Result<unknown, AppError>[] = [
     container.repositories.orders.update(updatedOrder),
-    container.repositories.payments.update(updatedPayment),
+    ...updatedPayments.map((payment) =>
+      container.repositories.payments.update(payment),
+    ),
     container.repositories.orderHistory.create(transitioned.value.history),
     ...notifications.map((notification) =>
       container.repositories.notifications.create(notification),
