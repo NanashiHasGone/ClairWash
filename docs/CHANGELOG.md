@@ -554,3 +554,60 @@ Fase 6.5A selesai. Fase 7 masih menunggu rencana dan persetujuan terpisah.
 | `npm run build` | Berhasil; 33 rute statis/Partial Prerender |
 
 Fase 6.5B selesai. Fase 6.5C (hook UI, pratinjau harga kartu mitra, dan alur pembayaran kekurangan) belum dimulai dan menunggu persetujuan terpisah.
+
+## Fase 6.5C - Tampilan penimbangan dan persetujuan
+
+### Perubahan
+
+- `src/services/order.service.ts`: `buildWeightAdjustmentPreview` memakai `parseWeightInput`, `evaluateAdjustment`, dan `calculateAdjustedPrice`; `selectOrderActions` menyaring `getAllowedActions` berdasarkan kebijakan dan keberadaan berat aktual; `CustomerOrderDetail` kini membawa `adjustment` dan seluruh `payments` tanpa menghapus field lama.
+- `src/services/payment.service.ts`: `selectAdjustmentPayments` menjadi selector tunggal untuk `top_up` unpaid dan `partial_refund`, dipakai ulang oleh `getPendingTopUpForOrder`.
+- `src/hooks/use-weight-adjustment.ts`: hook baru yang meneruskan pratinjau, seleksi aksi, `recordActualWeight`, `approveAdjustment`, `rejectAdjustment`, dan `simulateTopUpPayment` ke UI. UI tidak menyentuh storage maupun repository.
+- `src/components/partner/weight-adjustment-card.tsx`: kartu **Catat Berat Timbangan** dengan input koma/titik, pratinjau tarif akhir, dan pesan otomatis/menunggu persetujuan. Tombol berasal dari entri `record_weight` pada `getAllowedActions` melalui `selectOrderActions`.
+- `src/components/partner/partner-order-detail.tsx` dan `partner-order-card.tsx`: kartu penimbangan hanya muncul sebelum berat dicatat; status `awaiting_customer_approval` tidak menampilkan aksi mencuci dan diberi penanda **Menunggu persetujuan pelanggan** pada kartu daftar.
+- `src/components/customer/adjustment-approval-card.tsx`: kartu persetujuan menampilkan berat perkiraan, berat aktual, total lama/baru, dan selisih; tombol **Setujui Penyesuaian** dan **Tolak Penyesuaian** berasal dari `getAllowedActions`. Tolak memakai `ConfirmDialog` yang menjelaskan pembatalan dan pengembalian digital simulasi.
+- `src/components/shared/adjustment-payment-card.tsx`: kartu **Bayar Kekurangan** untuk `top_up` unpaid dan catatan pengembalian sebagian untuk `partial_refund`; dipakai detail customer (dengan tombol simulasi) dan detail partner (tanpa tombol).
+- `src/components/shared/adjustment-price-details.tsx`: rincian perkiraan awal dan angka akhir dipakai bersama oleh kedua detail pesanan.
+- `src/lib/utils/order-timeline.ts` dan `src/components/customer/order-timeline.tsx`: linimasa menggabungkan riwayat status dengan peristiwa pencatatan berat dan keputusan, diurutkan berdasarkan waktu.
+- `src/components/customer/checkout-form.tsx` dan `price-summary.tsx`: teks bantuan bahwa harga akhir mengikuti berat timbangan mitra.
+- `src/lib/utils/currency.ts`: `formatSignedRupiah` untuk menampilkan selisih `+Rp7.000`/`-Rp7.000`; berat tampilan memakai `formatWeightInput` agar memakai koma sesuai id-ID.
+
+### Keputusan teknis
+
+- `getAllowedActions` tetap menjadi satu-satunya sumber tombol aksi. `selectOrderActions` hanya memfilter hasilnya; tabel transisi di `order-status.ts` tidak diubah.
+- Tombol **Bayar Kekurangan** adalah simulasi pembayaran dari `payment.service`, bukan transisi status, sehingga tidak menambah entri status baru.
+- Saat penimbangan aktif dan pesanan berada di `received_at_partner` tanpa berat aktual, `start_washing` disembunyikan sampai penimbangan dicatat. Jika kebijakan `weighingEnabled` dimatikan, perilaku lama dipulihkan tanpa mengubah komponen.
+- Semua angka ambang tetap berada di `adjustment-policy.ts`; komponen dan hook tidak memuat literal batas penyesuaian.
+- Notifikasi record/approve/reject sudah dibuat service 6.5B untuk kedua pihak; fase ini tidak menambah jalur notifikasi baru.
+- Tidak ada dependency baru, tidak ada halaman `TEMPORARY` baru, dan `docs/SPEC.md`/`AGENTS.md` tidak diubah pada fase ini.
+
+### Pengujian
+
+- `src/services/order.service.test.ts`: pratinjau 3,4 -> 3,9 kg (total Rp38.000, selisih Rp0), 4,5 kg (Rp45.000, +Rp7.000, butuh persetujuan), 2,2 kg (Rp31.000, -Rp7.000, otomatis), input invalid, detail membawa `adjustment`/`payments`, dan penghapusan tombol cuci sebelum penimbangan.
+- Bukti perubahan kebijakan tanpa ubah komponen: test menaikkan `approvalThresholdPercent` menjadi 50 sementara, memastikan pratinjau 4,5 kg berubah menjadi otomatis, lalu memulihkan nilai bawaan dan memastikan kembali butuh persetujuan.
+- `src/services/payment.service.test.ts`: selector `top_up` aktif dan `partial_refund`.
+- `src/components/partner/weight-adjustment-card.test.tsx`: kondisi otomatis dan menunggu persetujuan, input koma, serta tombol yang berasal dari aksi.
+- `src/components/customer/adjustment-approval-card.test.tsx`: kondisi menunggu (tombol dari aksi dan callback) serta kondisi ditolak (tanpa tombol persetujuan).
+- `src/components/shared/adjustment-payment-card.test.tsx`: tombol bayar kekurangan untuk pelanggan dan catatan refund tanpa tombol untuk mitra.
+- `src/components/customer/order-timeline.test.tsx`: penggabungan peristiwa penimbangan/keputusan dengan riwayat status dan tampilan linimasa.
+- `src/components/customer/weight-estimator.test.tsx` dan `src/lib/utils/currency.test.ts`: teks bantuan checkout serta format selisih Rupiah.
+- Tidak ada test lama yang dihapus atau dilemahkan.
+
+### Verifikasi
+
+| Perintah | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 30 file test, 232 test lulus (baseline 6.5B: 26 file/214 test; bertambah 18, tidak ada yang dikurangi) |
+| `npm run build` | Berhasil; 33 rute statis/Partial Prerender |
+
+### Uji manual dua tab (belum dijalankan di harness ini)
+
+1. Tab pelanggan membuat pesanan 3,4 kg digital, membayar simulasi, dan melanjutkan sampai `received_at_partner`.
+2. Tab mitra membuka detail, mengisi `4,5` pada kartu **Catat Berat Timbangan**, melihat pratinjau Rp45.000/+Rp7.000, lalu mencatat; tab pelanggan menyetujui, membayar kekurangan, lalu mencuci.
+3. Ulangi dengan `3,9` kg: total Rp38.000, selisih Rp0, langsung masuk pencucian.
+4. Ulangi dengan `2,2` kg: total Rp31.000, selisih -Rp7.000, muncul catatan pengembalian sebagian.
+5. Ulangi dengan `4,5` kg lalu **Tolak Penyesuaian**: pesanan batal, payment digital refunded, notifikasi kedua pihak jelas.
+6. Periksa tampilan pada lebar 360 px, 768 px, dan 1280 px.
+
+Status uji manual: **BELUM DIUJI** (tidak ada browser interaktif di harness; checklist dipakai pada Review Gate oleh pengguna).
