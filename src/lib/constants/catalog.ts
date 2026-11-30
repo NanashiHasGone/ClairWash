@@ -1,5 +1,6 @@
 import type {
   FulfillmentMethod,
+  PaymentKind,
   PaymentMethod,
   PaymentStatus,
   ServiceType,
@@ -19,6 +20,12 @@ export const FULFILLMENT_METHOD_LABELS: Record<FulfillmentMethod, string> = {
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   cash: "Tunai saat pesanan selesai",
   digital_simulated: "Pembayaran digital (simulasi)",
+};
+
+export const PAYMENT_KIND_LABELS: Record<PaymentKind, string> = {
+  initial: "Pembayaran awal",
+  top_up: "Kekurangan penimbangan",
+  partial_refund: "Pengembalian sebagian",
 };
 
 export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {

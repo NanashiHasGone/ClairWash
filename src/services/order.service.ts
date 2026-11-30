@@ -86,6 +86,7 @@ export interface CustomerOrderDetail {
   payment: Payment | null;
   payments: Payment[];
   adjustment: OrderAdjustment | null;
+  adjustments: OrderAdjustment[];
   history: OrderStatusHistory[];
   partner: Partner | null;
 }
@@ -748,24 +749,13 @@ export function selectOrderActions(
     : actions.filter((action) => action.kind === "transition");
 }
 
-function selectOrderAdjustment(
+function listAdjustmentsForOrder(
   store: ClairWashData,
   orderId: string,
-): OrderAdjustment | null {
-  const adjustments = store.orderAdjustments.filter(
-    (item) => item.orderId === orderId,
-  );
-  const pending = adjustments.find((item) => item.decision === "menunggu");
-
-  if (pending) {
-    return pending;
-  }
-
-  return (
-    [...adjustments].sort((a, b) =>
-      b.createdAt.localeCompare(a.createdAt),
-    )[0] ?? null
-  );
+): OrderAdjustment[] {
+  return store.orderAdjustments
+    .filter((item) => item.orderId === orderId)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
 function buildOrderDetail(
@@ -779,12 +769,18 @@ function buildOrderDetail(
     .filter((item) => item.orderId === order.id)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const partner = store.partners.find((item) => item.id === order.partnerId) ?? null;
+  const adjustments = listAdjustmentsForOrder(store, order.id);
+  const pendingAdjustment = adjustments.find(
+    (item) => item.decision === "menunggu",
+  );
 
   return {
     order,
     payment: payments[0] ?? null,
     payments,
-    adjustment: selectOrderAdjustment(store, order.id),
+    adjustment:
+      pendingAdjustment ?? adjustments[adjustments.length - 1] ?? null,
+    adjustments,
     history,
     partner,
   };

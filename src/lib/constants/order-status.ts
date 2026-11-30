@@ -105,6 +105,10 @@ export const STATUS_LABELS: Record<OrderStatus, string> = {
   cancelled: "Dibatalkan",
 };
 
+export const ORDER_STATUSES = Object.keys(
+  STATUS_LABELS,
+) as readonly OrderStatus[];
+
 export const STATUS_TONES: Record<OrderStatus, StatusTone> = {
   pending_partner_confirmation: "waiting",
   confirmed: "confirmed",

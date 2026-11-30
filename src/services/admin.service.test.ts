@@ -121,6 +121,7 @@ describe("admin service", () => {
 
     expect(detail?.order.orderCode).toBe(order.orderCode);
     expect(detail?.adjustment?.id).toBe(adjustment.id);
+    expect(detail?.adjustments.map((item) => item.id)).toEqual([adjustment.id]);
     expect(detail?.payments.length).toBeGreaterThan(0);
     expect(detail?.history.length).toBeGreaterThan(0);
   });
