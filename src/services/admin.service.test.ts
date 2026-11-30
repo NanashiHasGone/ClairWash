@@ -132,6 +132,12 @@ describe("admin service", () => {
     const owner = findUserByRole(container, "partner");
     const partner = findPartnerByOwner(container, owner.id);
     const service = createAdminService(container);
+    const row = unwrap(service.listPartners(admin.id)).find(
+      (item) => item.partner.id === partner.id,
+    );
+
+    expect(row?.ownerName).toBe(owner.fullName);
+    expect(row?.ownerEmail).toBe(owner.email);
 
     const updated = unwrap(service.setPartnerActive(admin.id, partner.id, false));
     expect(updated.isActive).toBe(false);
@@ -150,6 +156,11 @@ describe("admin service", () => {
     const admin = findUserByRole(container, "admin");
     const customer = findUserByRole(container, "customer");
     const service = createAdminService(container);
+    const row = unwrap(service.listCustomers(admin.id)).find(
+      (item) => item.user.id === customer.id,
+    );
+
+    expect(row?.orderCount).toBeGreaterThan(0);
 
     const updated = unwrap(service.setUserActive(admin.id, customer.id, false));
     expect(updated.status).toBe("inactive");

@@ -1,3 +1,4 @@
+import type { StatusTone } from "@/lib/constants/order-status";
 import type {
   FulfillmentMethod,
   PaymentKind,
@@ -33,6 +34,13 @@ export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
   paid: "Lunas",
   failed: "Gagal",
   refunded: "Dikembalikan",
+};
+
+export const PAYMENT_STATUS_TONES: Record<PaymentStatus, StatusTone> = {
+  unpaid: "waiting",
+  paid: "completed",
+  failed: "rejected",
+  refunded: "refunded",
 };
 
 export const PARTNER_IMAGE_URLS = [

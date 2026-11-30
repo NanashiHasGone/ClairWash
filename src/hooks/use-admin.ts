@@ -4,16 +4,13 @@ import { useCallback, useMemo } from "react";
 import { ok } from "@/lib/result";
 import {
   createAdminService,
+  type AdminCustomerRow,
   type AdminDashboardStats,
+  type AdminPartnerRow,
   type AdminPaymentOverview,
 } from "@/services/admin.service";
 import type { CustomerOrderDetail } from "@/services/order.service";
-import type {
-  Order,
-  Partner,
-  PlatformSettings,
-  User,
-} from "@/types/entities";
+import type { Order, PlatformSettings } from "@/types/entities";
 import {
   useServiceQuery,
   type ServiceQueryState,
@@ -73,10 +70,11 @@ export function useAdminOrderDetail(
 
 export function useAdminPartners(
   actorUserId: string | null,
-): ServiceQueryState<Partner[]> {
+): ServiceQueryState<AdminPartnerRow[]> {
   const service = useMemo(() => createAdminService(), []);
   const load = useCallback(
-    () => (actorUserId ? service.listPartners(actorUserId) : ok<Partner[]>([])),
+    () =>
+      actorUserId ? service.listPartners(actorUserId) : ok<AdminPartnerRow[]>([]),
     [actorUserId, service],
   );
 
@@ -85,10 +83,11 @@ export function useAdminPartners(
 
 export function useAdminCustomers(
   actorUserId: string | null,
-): ServiceQueryState<User[]> {
+): ServiceQueryState<AdminCustomerRow[]> {
   const service = useMemo(() => createAdminService(), []);
   const load = useCallback(
-    () => (actorUserId ? service.listCustomers(actorUserId) : ok<User[]>([])),
+    () =>
+      actorUserId ? service.listCustomers(actorUserId) : ok<AdminCustomerRow[]>([]),
     [actorUserId, service],
   );
 

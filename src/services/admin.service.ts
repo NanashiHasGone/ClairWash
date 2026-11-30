@@ -44,6 +44,17 @@ export interface AdminDashboardStats {
   deliveryTotal: number;
 }
 
+export interface AdminPartnerRow {
+  partner: Partner;
+  ownerName: string;
+  ownerEmail: string;
+}
+
+export interface AdminCustomerRow {
+  user: User;
+  orderCount: number;
+}
+
 export interface AdminPaymentRow {
   payment: Payment;
   orderCode: string;
@@ -67,13 +78,13 @@ export interface AdminService {
     orderId: string,
     actorUserId: string,
   ): Result<CustomerOrderDetail | null>;
-  listPartners(actorUserId: string): Result<Partner[]>;
+  listPartners(actorUserId: string): Result<AdminPartnerRow[]>;
   setPartnerActive(
     actorUserId: string,
     partnerId: string,
     isActive: boolean,
   ): Result<Partner>;
-  listCustomers(actorUserId: string): Result<User[]>;
+  listCustomers(actorUserId: string): Result<AdminCustomerRow[]>;
   setUserActive(
     actorUserId: string,
     userId: string,
@@ -254,7 +265,7 @@ export function createAdminService(
       return getOrderDetailForAdmin(orderId, actorUserId, container);
     },
 
-    listPartners(actorUserId: string): Result<Partner[]> {
+    listPartners(actorUserId: string): Result<AdminPartnerRow[]> {
       const parsedId = adminIdSchema.safeParse(actorUserId);
 
       if (!parsedId.success) {
@@ -273,9 +284,21 @@ export function createAdminService(
         return err(scope.error);
       }
 
+      const rows: AdminPartnerRow[] = dataResult.value.partners.map((partner) => {
+        const owner = dataResult.value.users.find(
+          (user) => user.id === partner.ownerId,
+        );
+
+        return {
+          partner,
+          ownerName: owner?.fullName ?? "-",
+          ownerEmail: owner?.email ?? "-",
+        };
+      });
+
       return ok(
-        [...dataResult.value.partners].sort((a, b) =>
-          a.businessName.localeCompare(b.businessName, "id"),
+        rows.sort((a, b) =>
+          a.partner.businessName.localeCompare(b.partner.businessName, "id"),
         ),
       );
     },
@@ -332,7 +355,7 @@ export function createAdminService(
       return saved.ok ? ok(updated) : err(saved.error);
     },
 
-    listCustomers(actorUserId: string): Result<User[]> {
+    listCustomers(actorUserId: string): Result<AdminCustomerRow[]> {
       const parsedId = adminIdSchema.safeParse(actorUserId);
 
       if (!parsedId.success) {
@@ -351,11 +374,16 @@ export function createAdminService(
         return err(scope.error);
       }
 
-      return ok(
-        dataResult.value.users
-          .filter((user) => user.role === "customer")
-          .sort((a, b) => a.fullName.localeCompare(b.fullName, "id")),
-      );
+      const rows: AdminCustomerRow[] = dataResult.value.users
+        .filter((user) => user.role === "customer")
+        .map((user) => ({
+          user,
+          orderCount: dataResult.value.orders.filter(
+            (order) => order.customerId === user.id,
+          ).length,
+        }));
+
+      return ok(rows.sort((a, b) => a.user.fullName.localeCompare(b.user.fullName, "id")));
     },
 
     setUserActive(
