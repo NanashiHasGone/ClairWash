@@ -149,6 +149,25 @@ export function buildCashPayment(
   };
 }
 
+export function buildMarkedPaidPayment(
+  payment: Payment,
+  timestamp: string,
+  recordedBy?: string,
+  fallbackReference?: string,
+): Payment {
+  return {
+    ...payment,
+    status: "paid",
+    reference:
+      payment.reference ??
+      (payment.method === "digital_simulated"
+        ? fallbackReference ?? `SIM-${payment.id.slice(-4)}`
+        : undefined),
+    paidAt: timestamp,
+    ...(recordedBy ? { recordedBy } : {}),
+  };
+}
+
 function simulateSelectedPayment(
   container: ServiceContainer,
   payment: Payment,
@@ -175,14 +194,12 @@ function simulateSelectedPayment(
   }
 
   const timestamp = nowIso(options.now);
-  const updatedPayment: Payment = {
-    ...payment,
-    status: "paid",
-    reference:
-      payment.reference ?? `SIM-${order.orderCode.slice(-4)}`,
-    paidAt: timestamp,
-    ...(options.recordedBy ? { recordedBy: options.recordedBy } : {}),
-  };
+  const updatedPayment = buildMarkedPaidPayment(
+    payment,
+    timestamp,
+    options.recordedBy,
+    `SIM-${order.orderCode.slice(-4)}`,
+  );
   const paymentsResult = container.repositories.payments.getAll();
 
   if (!paymentsResult.ok) {

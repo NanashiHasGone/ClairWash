@@ -21,6 +21,7 @@ import {
   createOrder,
   createOrderService,
   getAllowedActions,
+  getOrderDetailForAdmin,
   getOrderDetailForCustomer,
   getOrderDetailForPartner,
   getOrderForCustomer,
@@ -1478,6 +1479,28 @@ describe("customer order queries", () => {
     expect(
       unwrap(getOrderDetailForCustomer("ord_tidak_ada", rani.id, container)),
     ).toBeNull();
+  });
+
+  it("mengambil detail pesanan mana pun untuk admin aktif", async () => {
+    const container = await setup();
+    const admin = unwrap(container.repositories.users.getAll()).find(
+      (user) => user.role === "admin",
+    );
+    const rani = findUser(container, "customer@clairwash.demo");
+    const order = findOrderBySuffix(container, "0002");
+
+    expect(admin).toBeDefined();
+    if (!admin) {
+      return;
+    }
+
+    const detail = unwrap(getOrderDetailForAdmin(order.id, admin.id, container));
+    expect(detail?.order.orderCode).toBe(order.orderCode);
+    expect(detail?.order.customerNameSnapshot).not.toBe(rani.fullName);
+    expect(detail?.payments.length).toBeGreaterThan(0);
+    expect(
+      getOrderDetailForAdmin(order.id, rani.id, container).ok,
+    ).toBe(false);
   });
 });
 

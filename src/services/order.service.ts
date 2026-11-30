@@ -3,6 +3,7 @@ import { validateDataIntegrity } from "@/lib/data-integrity";
 import {
   canAccessOrder,
   canManagePartner,
+  requireAdmin,
   requireCustomer,
   requirePartner,
 } from "@/lib/auth/permissions";
@@ -125,6 +126,10 @@ export interface OrderService {
   listOrdersForPartner(actorUserId: string): Result<Order[]>;
   listCompletedOrdersForPartner(actorUserId: string): Result<Order[]>;
   getOrderDetailForPartner(
+    orderId: string,
+    actorUserId: string,
+  ): Result<CustomerOrderDetail | null>;
+  getOrderDetailForAdmin(
     orderId: string,
     actorUserId: string,
   ): Result<CustomerOrderDetail | null>;
@@ -954,6 +959,41 @@ export function getOrderDetailForPartner(
     !orderPartner ||
     !canAccessOrder(scope.value.actor, order, orderPartner.ownerId)
   ) {
+    return ok(null);
+  }
+
+  return ok(buildOrderDetail(store, order));
+}
+
+export function getOrderDetailForAdmin(
+  orderId: string,
+  actorUserId: string,
+  container: ServiceContainer = createDefaultContainer(),
+): Result<CustomerOrderDetail | null> {
+  if (!orderId.trim() || !actorUserId.trim()) {
+    return err(
+      createError("VALIDATION_FAILED", "Id pesanan atau admin tidak valid."),
+    );
+  }
+
+  const dataResult = collectData(container);
+
+  if (!dataResult.ok) {
+    return err(dataResult.error);
+  }
+
+  const store = dataResult.value;
+  const actor = store.users.find((item) => item.id === actorUserId.trim());
+
+  if (!actor || !requireAdmin(actor)) {
+    return err(
+      createError("FORBIDDEN", "Hanya admin aktif yang dapat melihat pesanan."),
+    );
+  }
+
+  const order = store.orders.find((item) => item.id === orderId.trim());
+
+  if (!order) {
     return ok(null);
   }
 
@@ -1793,6 +1833,8 @@ export function createOrderService(
       listCompletedOrdersForPartner(actorUserId, container),
     getOrderDetailForPartner: (orderId: string, actorUserId: string) =>
       getOrderDetailForPartner(orderId, actorUserId, container),
+    getOrderDetailForAdmin: (orderId: string, actorUserId: string) =>
+      getOrderDetailForAdmin(orderId, actorUserId, container),
     transitionOrder: (input: TransitionOrderInput) =>
       transitionOrder(input, container),
     recordActualWeight: (input: RecordActualWeightInput) =>

@@ -12,6 +12,7 @@ import {
   USER_STATUSES,
   type Address,
   type AppMeta,
+  type ClairWashData,
   type Credentials,
   type LaundryService,
   type Notification,
@@ -202,3 +203,18 @@ export const appMetaSchema = z.object({
   seededAt: isoDate,
   orderCounter: z.number().int().nonnegative(),
 }) satisfies z.ZodType<AppMeta>;
+
+export const clairWashDataSchema = z.object({
+  users: z.array(userSchema),
+  credentials: z.array(credentialsSchema),
+  partners: z.array(partnerSchema),
+  services: z.array(laundryServiceSchema),
+  addresses: z.array(addressSchema),
+  orders: z.array(orderSchema),
+  orderHistory: z.array(orderStatusHistorySchema),
+  orderAdjustments: z.array(orderAdjustmentSchema),
+  payments: z.array(paymentSchema),
+  notifications: z.array(notificationSchema),
+  settings: platformSettingsSchema,
+  meta: appMetaSchema,
+}) satisfies z.ZodType<ClairWashData>;
