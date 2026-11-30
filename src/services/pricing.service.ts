@@ -13,6 +13,10 @@ export interface PriceInput {
   commissionRate: number;
 }
 
+export interface AdjustedPriceInput extends Omit<PriceInput, "estimatedWeightKg"> {
+  actualWeightKg: number;
+}
+
 export interface PriceBreakdown {
   billableWeightKg: number;
   laundrySubtotal: number;
@@ -44,11 +48,10 @@ export function calculateCommission(
   return Math.round((laundrySubtotal * commissionRate) / 100);
 }
 
-export function calculatePrice(input: PriceInput): PriceBreakdown {
-  const billableWeightKg = calculateBillableWeight(
-    input.estimatedWeightKg,
-    input.minimumChargeKg,
-  );
+function calculatePriceFromBillableWeight(
+  input: Omit<PriceInput, "estimatedWeightKg">,
+  billableWeightKg: number,
+): PriceBreakdown {
   const laundrySubtotal = billableWeightKg * input.pricePerKg;
   const deliveryFee =
     input.fulfillmentMethod === "pickup_delivery" ? input.deliveryFee : 0;
@@ -65,6 +68,20 @@ export function calculatePrice(input: PriceInput): PriceBreakdown {
     commissionAmount,
     partnerNetAmount: laundrySubtotal - commissionAmount,
   };
+}
+
+export function calculatePrice(input: PriceInput): PriceBreakdown {
+  return calculatePriceFromBillableWeight(
+    input,
+    calculateBillableWeight(input.estimatedWeightKg, input.minimumChargeKg),
+  );
+}
+
+export function calculateAdjustedPrice(input: AdjustedPriceInput): PriceBreakdown {
+  return calculatePriceFromBillableWeight(
+    input,
+    calculateBillableWeight(input.actualWeightKg, input.minimumChargeKg),
+  );
 }
 
 export function estimateWeightFromItems(items: GarmentItemCounts): number {

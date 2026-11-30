@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildSeedData } from "@/data/seed";
 import { formatWeightInput } from "@/lib/utils/number-input";
 import {
+  calculateAdjustedPrice,
   calculateBillableWeight,
   calculateCommission,
   calculatePrice,
@@ -102,6 +103,41 @@ describe("pricing service", () => {
     expect(formatWeightInput(1.3)).toBe("1,3");
     expect(formatWeightInput(0)).toBe("0,0");
     expect(formatWeightInput(Number.NaN)).toBe("0,0");
+  });
+
+  it("menghitung ulang harga dari berat aktual dengan snapshot yang sama", () => {
+    const priceInput = {
+      pricePerKg: baseInput.pricePerKg,
+      minimumChargeKg: baseInput.minimumChargeKg,
+      fulfillmentMethod: baseInput.fulfillmentMethod,
+      deliveryFee: baseInput.deliveryFee,
+      commissionRate: baseInput.commissionRate,
+    };
+
+    expect(calculateAdjustedPrice({ ...priceInput, actualWeightKg: 3.9 })).toEqual({
+      billableWeightKg: 4,
+      laundrySubtotal: 28_000,
+      deliveryFee: 10_000,
+      totalPrice: 38_000,
+      commissionAmount: 2_800,
+      partnerNetAmount: 25_200,
+    });
+    expect(calculateAdjustedPrice({ ...priceInput, actualWeightKg: 4.5 })).toEqual({
+      billableWeightKg: 5,
+      laundrySubtotal: 35_000,
+      deliveryFee: 10_000,
+      totalPrice: 45_000,
+      commissionAmount: 3_500,
+      partnerNetAmount: 31_500,
+    });
+    expect(calculateAdjustedPrice({ ...priceInput, actualWeightKg: 2.2 })).toEqual({
+      billableWeightKg: 3,
+      laundrySubtotal: 21_000,
+      deliveryFee: 10_000,
+      totalPrice: 31_000,
+      commissionAmount: 2_100,
+      partnerNetAmount: 18_900,
+    });
   });
 
   it("mengagregasi pendapatan hanya dari pesanan selesai", async () => {
