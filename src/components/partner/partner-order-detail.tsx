@@ -68,7 +68,9 @@ export function PartnerOrderDetail({ orderId }: { orderId: string }) {
   }
 
   const { order, payment, history } = data;
-  const actions = getAllowedActions(order, "partner");
+  const actions = getAllowedActions(order, "partner").filter(
+    (action) => action.kind === "transition",
+  );
 
   return (
     <section className="mx-auto max-w-5xl space-y-5 px-4 py-10 sm:px-6 lg:px-8">

@@ -43,31 +43,40 @@ export type OrderActionType =
   | "start_delivery"
   | "await_pickup"
   | "confirm_received"
-  | "complete";
+  | "complete"
+  | "record_weight"
+  | "approve_adjustment_wash"
+  | "approve_adjustment_iron";
+
+export type OrderActionKind = "transition" | "service";
 
 export interface OrderActionDefinition {
   type: OrderActionType;
+  kind: OrderActionKind;
   to: OrderStatus;
   label: string;
   actors: readonly OrderActor[];
 }
 
 export const ORDER_ACTIONS: readonly OrderActionDefinition[] = [
-  { type: "cancel", to: "cancelled", label: "Batalkan Pesanan", actors: ["customer", "admin"] },
-  { type: "confirm", to: "confirmed", label: "Terima Pesanan", actors: ["partner"] },
-  { type: "reject", to: "rejected", label: "Tolak Pesanan", actors: ["partner"] },
-  { type: "start_pickup", to: "awaiting_pickup", label: "Jadwalkan Penjemputan", actors: ["partner"] },
-  { type: "await_dropoff", to: "awaiting_customer_dropoff", label: "Minta Penyerahan Pelanggan", actors: ["partner"] },
-  { type: "mark_picked_up", to: "picked_up", label: "Tandai Sudah Dijemput", actors: ["partner"] },
-  { type: "mark_received", to: "received_at_partner", label: "Tandai Diterima Mitra", actors: ["partner"] },
-  { type: "start_washing", to: "washing", label: "Mulai Pencucian", actors: ["partner"] },
-  { type: "start_ironing", to: "ironing", label: "Mulai Setrikaan", actors: ["partner"] },
-  { type: "start_drying", to: "drying", label: "Mulai Pengeringan", actors: ["partner"] },
-  { type: "mark_ready", to: "ready", label: "Tandai Siap", actors: ["partner"] },
-  { type: "start_delivery", to: "out_for_delivery", label: "Mulai Pengantaran", actors: ["partner"] },
-  { type: "await_pickup", to: "awaiting_customer_pickup", label: "Tunggu Pelanggan Mengambil", actors: ["partner"] },
-  { type: "confirm_received", to: "completed", label: "Konfirmasi Pesanan Diterima", actors: ["customer"] },
-  { type: "complete", to: "completed", label: "Tandai Selesai", actors: ["partner"] },
+  { type: "cancel", kind: "transition", to: "cancelled", label: "Batalkan Pesanan", actors: ["customer", "admin"] },
+  { type: "confirm", kind: "transition", to: "confirmed", label: "Terima Pesanan", actors: ["partner"] },
+  { type: "reject", kind: "transition", to: "rejected", label: "Tolak Pesanan", actors: ["partner"] },
+  { type: "start_pickup", kind: "transition", to: "awaiting_pickup", label: "Jadwalkan Penjemputan", actors: ["partner"] },
+  { type: "await_dropoff", kind: "transition", to: "awaiting_customer_dropoff", label: "Minta Penyerahan Pelanggan", actors: ["partner"] },
+  { type: "mark_picked_up", kind: "transition", to: "picked_up", label: "Tandai Sudah Dijemput", actors: ["partner"] },
+  { type: "mark_received", kind: "transition", to: "received_at_partner", label: "Tandai Diterima Mitra", actors: ["partner"] },
+  { type: "record_weight", kind: "service", to: "awaiting_customer_approval", label: "Catat Berat Aktual", actors: ["partner"] },
+  { type: "approve_adjustment_wash", kind: "service", to: "washing", label: "Setujui Penyesuaian", actors: ["customer"] },
+  { type: "approve_adjustment_iron", kind: "service", to: "ironing", label: "Setujui Penyesuaian", actors: ["customer"] },
+  { type: "start_washing", kind: "transition", to: "washing", label: "Mulai Pencucian", actors: ["partner"] },
+  { type: "start_ironing", kind: "transition", to: "ironing", label: "Mulai Setrikaan", actors: ["partner"] },
+  { type: "start_drying", kind: "transition", to: "drying", label: "Mulai Pengeringan", actors: ["partner"] },
+  { type: "mark_ready", kind: "transition", to: "ready", label: "Tandai Siap", actors: ["partner"] },
+  { type: "start_delivery", kind: "transition", to: "out_for_delivery", label: "Mulai Pengantaran", actors: ["partner"] },
+  { type: "await_pickup", kind: "transition", to: "awaiting_customer_pickup", label: "Tunggu Pelanggan Mengambil", actors: ["partner"] },
+  { type: "confirm_received", kind: "transition", to: "completed", label: "Konfirmasi Pesanan Diterima", actors: ["customer"] },
+  { type: "complete", kind: "transition", to: "completed", label: "Tandai Selesai", actors: ["partner"] },
 ];
 
 export function actionRequiresNote(
@@ -84,6 +93,7 @@ export const STATUS_LABELS: Record<OrderStatus, string> = {
   picked_up: "Sudah Dijemput",
   awaiting_customer_dropoff: "Menunggu Penyerahan Pelanggan",
   received_at_partner: "Diterima Mitra",
+  awaiting_customer_approval: "Menunggu Persetujuan Penyesuaian",
   washing: "Dalam Pencucian",
   drying: "Dalam Pengeringan",
   ironing: "Dalam Setrikaan",
@@ -102,6 +112,7 @@ export const STATUS_TONES: Record<OrderStatus, StatusTone> = {
   picked_up: "processing",
   awaiting_customer_dropoff: "waiting",
   received_at_partner: "confirmed",
+  awaiting_customer_approval: "waiting",
   washing: "processing",
   drying: "processing",
   ironing: "processing",
@@ -159,10 +170,28 @@ const transitionTable: Record<
     }
     return [];
   },
-  received_at_partner: ({ actor, serviceType }) =>
-    actor === "partner"
-      ? [serviceType === "iron_only" ? "ironing" : "washing"]
-      : [],
+  received_at_partner: ({ actor, serviceType }) => {
+    if (actor !== "partner") {
+      return [];
+    }
+
+    const nextProcessingStatus: OrderStatus =
+      serviceType === "iron_only" ? "ironing" : "washing";
+
+    return ["awaiting_customer_approval", nextProcessingStatus];
+  },
+  awaiting_customer_approval: ({ actor, serviceType }) => {
+    if (actor === "customer") {
+      return [
+        serviceType === "iron_only" ? "ironing" : "washing",
+        "cancelled",
+      ];
+    }
+    if (actor === "admin") {
+      return ["cancelled"];
+    }
+    return [];
+  },
   washing: ({ actor, serviceType }) =>
     actor === "partner"
       ? [serviceType === "wash_and_iron" ? "drying" : "ready"]

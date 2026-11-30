@@ -19,6 +19,7 @@ const statusIcons: Partial<Record<OrderStatus, LucideIcon>> = {
   awaiting_customer_dropoff: Store,
   picked_up: Truck,
   received_at_partner: Store,
+  awaiting_customer_approval: Clock3,
   washing: WashingMachine,
   drying: WashingMachine,
   ironing: WashingMachine,

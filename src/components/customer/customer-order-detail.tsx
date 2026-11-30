@@ -91,7 +91,9 @@ export function CustomerOrderDetail({ orderId }: { orderId: string }) {
   }
 
   const { order, payment, history, partner } = detail;
-  const actions = getAllowedActions(order, "customer");
+  const actions = getAllowedActions(order, "customer").filter(
+    (action) => action.kind === "transition",
+  );
   const reason = order.rejectionReason ?? order.cancellationReason;
   const willRefund =
     dialogAction?.type === "cancel" &&

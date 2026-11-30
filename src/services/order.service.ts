@@ -8,6 +8,7 @@ import {
   isTerminalStatus,
   ORDER_ACTIONS,
   STATUS_LABELS,
+  type OrderActionKind,
   type OrderActionType,
   type OrderActor,
 } from "@/lib/constants/order-status";
@@ -68,6 +69,7 @@ export interface CustomerOrderDetail {
 
 export interface OrderAction {
   type: OrderActionType;
+  kind: OrderActionKind;
   to: OrderStatus;
   label: string;
   requiresNote: boolean;
@@ -582,8 +584,14 @@ export function getAllowedActions(
     (action) => action.actors.includes(actor) && allowed.includes(action.to),
   ).map((action) => ({
     type: action.type,
+    kind: action.kind,
     to: action.to,
-    label: action.label,
+    label:
+      action.type === "cancel" &&
+      order.status === "awaiting_customer_approval" &&
+      actor === "customer"
+        ? "Tolak Penyesuaian"
+        : action.label,
     requiresNote: actionRequiresNote(action, actor),
   }));
 }

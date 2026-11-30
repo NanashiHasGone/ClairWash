@@ -14,7 +14,13 @@ export const PARTNER_ORDER_GROUPS = [
   {
     id: "processing",
     label: "Sedang Dikerjakan",
-    statuses: ["received_at_partner", "washing", "drying", "ironing"],
+    statuses: [
+      "received_at_partner",
+      "awaiting_customer_approval",
+      "washing",
+      "drying",
+      "ironing",
+    ],
   },
   {
     id: "ready",

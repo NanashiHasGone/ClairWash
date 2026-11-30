@@ -37,6 +37,7 @@ export const ORDER_STATUSES = [
   "picked_up",
   "awaiting_customer_dropoff",
   "received_at_partner",
+  "awaiting_customer_approval",
   "washing",
   "drying",
   "ironing",
