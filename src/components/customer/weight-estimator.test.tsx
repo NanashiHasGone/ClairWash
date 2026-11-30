@@ -77,6 +77,9 @@ describe("kalkulator estimasi berat pada checkout", () => {
     expect(
       screen.getByText(/Ini hanya perkiraan\. Berat akhir mengikuti timbangan mitra\./),
     ).toBeDefined();
+    expect(
+      screen.getByText(/Harga akhir mengikuti berat timbangan mitra/),
+    ).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Gunakan hasil ini" }));
 

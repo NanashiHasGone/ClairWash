@@ -115,7 +115,8 @@ export function PriceSummary(props: PriceSummaryProps) {
           </span>
         </div>
         <p className="mt-3 text-xs text-body">
-          Harga dihitung ulang oleh sistem saat pesanan dibuat.
+          Harga dihitung ulang oleh sistem saat pesanan dibuat. Harga akhir
+          mengikuti berat timbangan mitra pada saat cucian diterima.
         </p>
       </CardContent>
     </Card>

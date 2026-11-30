@@ -7,6 +7,8 @@ import { OrderTimeline } from "@/components/customer/order-timeline";
 import { PartnerInactiveBanner } from "@/components/partner/partner-inactive-banner";
 import { PartnerOrderActions } from "@/components/partner/partner-order-actions";
 import { WeightAdjustmentCard } from "@/components/partner/weight-adjustment-card";
+import { AdjustmentPaymentCard } from "@/components/shared/adjustment-payment-card";
+import { AdjustmentPriceDetails } from "@/components/shared/adjustment-price-details";
 import { buttonStyles } from "@/components/ui/button";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { EmptyState, QueryErrorState } from "@/components/ui/empty-state";
@@ -27,6 +29,7 @@ import { STATUS_LABELS, STATUS_TONES } from "@/lib/constants/order-status";
 import { formatRupiah } from "@/lib/utils/currency";
 import { formatDateTime } from "@/lib/utils/date";
 import type { WeightAdjustmentPreview } from "@/services/order.service";
+import { selectAdjustmentPayments } from "@/services/payment.service";
 
 export function PartnerOrderDetail({ orderId }: { orderId: string }) {
   const { user, isReady } = useSession();
@@ -79,7 +82,8 @@ export function PartnerOrderDetail({ orderId }: { orderId: string }) {
     );
   }
 
-  const { order, payment, history } = data;
+  const { order, payment, payments, adjustment, history } = data;
+  const { topUp, partialRefund } = selectAdjustmentPayments(payments);
   const allActions = getActions(order, "partner");
   const actions = allActions.filter((action) => action.kind === "transition");
   const weightAction = allActions.find(
@@ -287,6 +291,8 @@ export function PartnerOrderDetail({ orderId }: { orderId: string }) {
                 </dd>
               </div>
             </dl>
+
+            <AdjustmentPriceDetails order={order} adjustment={adjustment} />
           </CardContent>
         </Card>
 
@@ -326,11 +332,24 @@ export function PartnerOrderDetail({ orderId }: { orderId: string }) {
           </CardContent>
         </Card>
 
+        <AdjustmentPaymentCard
+          order={order}
+          topUp={topUp}
+          partialRefund={partialRefund}
+          canPay={false}
+          error={null}
+          isSubmitting={false}
+        />
+
         <Card>
           <CardContent className="p-5 sm:p-6">
             <CardTitle>Riwayat Status</CardTitle>
             <div className="mt-4">
-              <OrderTimeline history={history} currentStatus={order.status} />
+              <OrderTimeline
+                history={history}
+                currentStatus={order.status}
+                adjustment={adjustment}
+              />
             </div>
           </CardContent>
         </Card>

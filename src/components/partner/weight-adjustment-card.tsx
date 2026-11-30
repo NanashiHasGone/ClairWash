@@ -5,6 +5,7 @@ import { buttonStyles } from "@/components/ui/button";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { TextInput } from "@/components/ui/text-input";
 import { formatRupiah, formatSignedRupiah } from "@/lib/utils/currency";
+import { formatWeightInput } from "@/lib/utils/number-input";
 import type {
   OrderAction,
   WeightAdjustmentPreview,
@@ -43,7 +44,7 @@ export function WeightAdjustmentCard({
             <CardTitle>Catat Berat Timbangan</CardTitle>
             <p className="mt-1 text-sm leading-relaxed text-body">
               Timbang cucian {order.orderCode}, lalu catat berat aktual sebelum
-              mencuci. Estimasi awal {order.estimatedWeightKg} kg.
+              mencuci. Estimasi awal {formatWeightInput(order.estimatedWeightKg)} kg.
             </p>
           </div>
         </div>
@@ -71,7 +72,7 @@ export function WeightAdjustmentCard({
                 <div className="flex justify-between gap-3">
                   <dt className="text-body">Berat tagihan</dt>
                   <dd className="font-medium text-navy-900">
-                    {preview.billableWeightKg} kg
+                    {formatWeightInput(preview.billableWeightKg)} kg
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">

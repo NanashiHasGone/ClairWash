@@ -272,7 +272,7 @@ export function CheckoutForm({
                       type="text"
                       inputMode="decimal"
                       placeholder="3,4"
-                      hint="Boleh memakai koma atau titik. Berat tagihan dibulatkan ke atas atau mengikuti minimum layanan."
+                      hint="Boleh memakai koma atau titik. Berat tagihan dibulatkan ke atas atau mengikuti minimum layanan. Harga akhir mengikuti berat timbangan mitra."
                       error={errors.weightInput?.message}
                       {...register("weightInput")}
                     />
@@ -530,7 +530,8 @@ export function CheckoutForm({
                   </dl>
                   <p className="mt-4 text-xs text-body">
                     Pesanan dibuat dengan status menunggu konfirmasi mitra. Pembayaran
-                    digital dapat disimulasikan setelah pesanan dibuat.
+                    digital dapat disimulasikan setelah pesanan dibuat. Total di
+                    atas dapat berubah setelah mitra menimbang cucian.
                   </p>
                 </>
               ) : null}
