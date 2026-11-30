@@ -515,3 +515,42 @@ Fase 7 belum dimulai. Rencana penggantian kelima halaman admin disajikan di mode
 Uji manual di checkout dilakukan dengan Edge headless melalui CDP terhadap `next start` produksi: masuk sebagai Pelanggan, membuka katalog → detail mitra → pilih layanan, membuka kalkulator, mengisi 2 kaos + 1 celana panjang + 1 handuk, menerapkan hasil (`1,3`), lalu mengubah manual menjadi `4,2`. Ringkasan harga tetap tampil dan **0 error konsol**.
 
 Fase 6.5A selesai. Fase 7 masih menunggu rencana dan persetujuan terpisah.
+
+## Fase 6.5B - Penimbangan mitra dan penyesuaian harga (2026-11-30)
+
+### Cabang dan cakupan
+
+- Cabang `fase-6-5-penimbangan`; Fase 6.5A sudah di-commit di `994eaa4` dan tidak di-merge ke `master`.
+- Domain murni: `src/lib/constants/adjustment-policy.ts` menjadi satu-satunya sumber kebijakan (awal: penimbangan aktif, persetujuan aktif, ambang 20%, kenaikan perlu persetujuan, penurunan otomatis, batas 100 kg) dan `evaluateAdjustment` menjadi satu-satunya penalaran ambang.
+- Model baru: `OrderAdjustment`, `Order.actualWeightKg`, `Order.weightVerifiedAt`, `Payment.kind` (`initial|top_up|partial_refund`), status `awaiting_customer_approval`, serta `OrderAction.kind` (`transition|service`). Koleksi baru `ClairWash:order-adjustments`; `schemaVersion` menjadi 2.
+- Service: `recordActualWeight`, `approveAdjustment`, `rejectAdjustment`, `calculateAdjustedPrice` (memakai snapshot tarif/minimum/komisi/ongkir yang dibekukan), agregasi `deriveOrderPaymentStatus`, payment `top_up`/`partial_refund`, dan simulasi `simulateTopUpPayment`.
+- Penolakan pelanggan dan pembatalan admin pada status menunggu memakai entri `cancel` yang sudah ada; label kontekstual `Tolak Penyesuaian` hanya untuk pelanggan. Tidak ada entri aksi duplikat.
+- UI dan hook penyesuaian, termasuk tombol pembayaran kekurangan, tetap menjadi cakupan 6.5C. Tidak ada halaman `TEMPORARY` baru dan tidak ada dependency runtime baru.
+
+### Keputusan teknis
+
+- Hasil penimbangan dengan berat naik tetapi berat tagihan tidak berubah (3,4 kg -> 3,9 kg) tetap dicatat sebagai `naik` dengan `differenceAmount = 0` dan keputusan `diterapkan_otomatis`; integritas memakai `evaluateAdjustment` sebagai acuan hasil, bukan mengulang aturan ambang.
+- `Order.paymentStatus` tetap memakai empat nilai lama lewat agregasi seluruh payment; `partial_refund` tidak dihitung sebagai tagihan. Kenaikan setelah persetujuan menghasilkan `top_up` unpaid sehingga pesanan menjadi unpaid sampai kekurangan dibayar.
+- Migrasi v1 -> v2 terjadi otomatis di `seedIfNeeded`: pesanan dan riwayat dipertahankan, payment lama diberi `kind: "initial"`, dan koleksi penyesuaian dikosongkan. Versi selain 1 dan 2 tetap di-reseed.
+- Penolakan menandai penyesuaian `ditolak` lebih dulu agar validasi integritas `transitionOrder` melihat status akhir yang benar, lalu memakai jalur `cancel` untuk refund. Jika transisi gagal, keputusan dikembalikan ke `menunggu`.
+- `docs/SPEC.md` hanya diubah pada bagian 5, 6, 7, dan Lampiran A; angka acuan seed tidak diubah. `AGENTS.md` hanya mendapat satu kalimat tentang lokasi kebijakan penimbangan.
+
+### Pengujian
+
+- `src/lib/constants/adjustment-policy.test.ts`: 16 kombinasi kebijakan, contoh 3,4 -> 3,9/4,5/2,2 kg, batas berat, dan override tanpa mengubah nilai bawaan (termasuk test override di service).
+- `src/services/order.service.test.ts`: penimbangan sebelum mencuci, larangan transisi langsung ke pencucian, izin mitra pemilik, approve/reject dengan refund, snapshot tarif dan komisi, top_up/partial_refund, duplikasi dan kasus invalid, semuanya dengan `now` yang diinjeksi.
+- `src/services/payment.service.test.ts`: agregasi status, pembangun top_up/partial_refund, dan simulasi kekurangan pembayaran tanpa mengubah payment awal.
+- `src/services/migration.service.test.ts`: data v1 tanpa `kind` dan tanpa koleksi penyesuaian tetap mempertahankan seluruh pesanan setelah migrasi; versi asing ditolak.
+- `src/lib/data-integrity.test.ts` dan `src/data/seed.test.ts`: invariant penyesuaian, payment kind, waktu verifikasi, seed baru dengan angka acuan lama yang tidak berubah.
+- Seluruh test sensitif-waktu memakai `now` yang diinjeksi; tidak ada test yang dihapus atau dilemahkan.
+
+### Verifikasi
+
+| Perintah | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 26 file test, 214 test lulus (baseline 6.5A: 24 file/170 test; bertambah 44) |
+| `npm run build` | Berhasil; 33 rute statis/Partial Prerender |
+
+Fase 6.5B selesai. Fase 6.5C (hook UI, pratinjau harga kartu mitra, dan alur pembayaran kekurangan) belum dimulai dan menunggu persetujuan terpisah.
