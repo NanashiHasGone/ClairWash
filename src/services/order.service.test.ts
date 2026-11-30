@@ -964,6 +964,7 @@ describe("weight adjustment service", () => {
           orderId: order.id,
           actorId: customerUserId,
           actualWeightKg: 4,
+          now: seedTime,
         },
         container,
       ).ok,
@@ -974,13 +975,14 @@ describe("weight adjustment service", () => {
           orderId: order.id,
           actorId: otherPartner.id,
           actualWeightKg: 4,
+          now: seedTime,
         },
         container,
       ).ok,
     ).toBe(false);
     expect(
       approveAdjustment(
-        { orderId: order.id, actorId: customerUserId },
+        { orderId: order.id, actorId: customerUserId, now: seedTime },
         container,
       ).ok,
     ).toBe(false);
@@ -1001,6 +1003,7 @@ describe("weight adjustment service", () => {
         orderId: order.id,
         actorId: partnerUserId,
         actualWeightKg: 4,
+        now: seedTime,
       },
       container,
     );
@@ -1043,6 +1046,7 @@ describe("weight adjustment service", () => {
         orderId: order.id,
         actorId: partnerUserId,
         actualWeightKg: 4,
+        now: seedTime,
       },
       container,
     );
