@@ -1,3 +1,7 @@
+import {
+  GARMENT_WEIGHTS,
+  type GarmentItemCounts,
+} from "@/lib/constants/garment-weights";
 import type { FulfillmentMethod, Order } from "@/types/entities";
 
 export interface PriceInput {
@@ -61,6 +65,22 @@ export function calculatePrice(input: PriceInput): PriceBreakdown {
     commissionAmount,
     partnerNetAmount: laundrySubtotal - commissionAmount,
   };
+}
+
+export function estimateWeightFromItems(items: GarmentItemCounts): number {
+  let totalKg = 0;
+
+  for (const garment of GARMENT_WEIGHTS) {
+    const count = items[garment.id];
+
+    if (typeof count !== "number" || !Number.isFinite(count) || count <= 0) {
+      continue;
+    }
+
+    totalKg += count * garment.kgPerItem;
+  }
+
+  return Math.round((totalKg + Number.EPSILON) * 10) / 10;
 }
 
 export function selectCompletedOrders(

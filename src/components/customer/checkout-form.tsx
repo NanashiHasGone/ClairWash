@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, Check, CreditCard, Wallet } from "lucide-react";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { CompactPriceSummary, PriceSummary } from "@/components/customer/price-summary";
+import { WeightEstimator } from "@/components/customer/weight-estimator";
 import { Button, buttonStyles } from "@/components/ui/button";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { TextInput } from "@/components/ui/text-input";
@@ -85,11 +86,13 @@ export function CheckoutForm({
   const defaultMethod = methods[0] ?? "pickup_delivery";
   const presetService = services.find((service) => service.id === initialServiceId);
   const [step, setStep] = useState<Step>(1);
+  const [isWeightEstimatorOpen, setIsWeightEstimatorOpen] = useState(false);
 
   const {
     control,
     register,
     handleSubmit,
+    setValue,
     trigger,
     formState: { errors },
   } = useForm<CheckoutFormInput>({
@@ -272,6 +275,26 @@ export function CheckoutForm({
                       hint="Boleh memakai koma atau titik. Berat tagihan dibulatkan ke atas atau mengikuti minimum layanan."
                       error={errors.weightInput?.message}
                       {...register("weightInput")}
+                    />
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-body">
+                      <span>Tidak tahu beratnya?</span>
+                      <button
+                        type="button"
+                        onClick={() => setIsWeightEstimatorOpen(true)}
+                        className="font-semibold text-primary-600 underline hover:text-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+                      >
+                        Buka kalkulator pakaian
+                      </button>
+                    </div>
+                    <WeightEstimator
+                      isOpen={isWeightEstimatorOpen}
+                      onOpenChange={setIsWeightEstimatorOpen}
+                      onApply={(value) =>
+                        setValue("weightInput", value, {
+                          shouldValidate: true,
+                          shouldDirty: true,
+                        })
+                      }
                     />
                   </div>
                 </>

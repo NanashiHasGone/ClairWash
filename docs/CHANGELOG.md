@@ -477,3 +477,41 @@ Setelah perbaikan di bawah, verifikasi ulang: typecheck lulus, lint lulus, `npm 
 | P3 | Lima halaman admin masih `TEMPORARY` | **Diterima sebagai cakupan Fase 7**, bukan blocker Fase 6. |
 
 Fase 7 belum dimulai. Rencana penggantian kelima halaman admin disajikan di mode Plan dan menunggu persetujuan sebelum Build.
+
+## Fase 6.5A - Kalkulator estimasi berat pelanggan (2026-11-30)
+
+### Cabang dan cakupan
+
+- Cabang: `fase-6-5-penimbangan`, dibuat dari `master` yang bersih sebagai langkah pertama Build.
+- Tujuan: pelanggan tanpa timbangan dapat memperkirakan berat cucian dari jumlah pakaian. Tidak ada perubahan model data, status, atau penimbangan mitra.
+- `src/lib/constants/garment-weights.ts` menjadi satu-satunya sumber bobot rata-rata per buah (11 jenis sesuai nilai yang ditentukan). Mengubah daftar tidak perlu menyentuh komponen.
+- `src/services/pricing.service.ts`: `estimateWeightFromItems` menjumlahkan `jumlah × kgPerItem`, mengabaikan jumlah negatif, nol, `NaN`, `Infinity`, bukan angka, dan jenis tidak dikenal, lalu membulatkan sekali ke 0,1 kg.
+- `src/lib/utils/number-input.ts`: `formatWeightInput` menghasilkan string berkoma (misalnya `1,3`) yang kompatibel dengan `parseWeightInput`.
+- `src/components/customer/weight-estimator.tsx`: tombol `Hitung dari jumlah pakaian` membuka panel input per jenis, menampilkan estimasi, dan tombol `Gunakan hasil ini` menulis ke field `weightInput`. Teks bantuan menyatakan bahwa ini perkiraan dan berat akhir mengikuti timbangan mitra.
+- `src/components/customer/checkout-form.tsx`: petunjuk `Tidak tahu beratnya?` membuka kalkulator yang sama; `setValue(..., { shouldValidate: true, shouldDirty: true })` mengisi kolom yang tetap dapat diedit manual. `PriceSummary` dan alur `calculatePrice` tidak diubah.
+
+### Keputusan teknis
+
+- `@testing-library/react` dan `jsdom` ditambahkan sebagai **devDependency**. Alasan tertulis: pengujian yang diminta mencakup interaksi klik kalkulator hingga terisinya field `react-hook-form`; Vitest sebelumnya hanya berjalan di environment `node` tanpa DOM. Environment `jsdom` dipakai per-file lewat docblock, sehingga test service lain tetap di `node`.
+- Jumlah pakaian desimal positif diterima oleh fungsi murni; input UI memakai `step="1"`. Spesifikasi hanya melarang jumlah negatif dan bukan angka.
+- Pembulatan dilakukan sekali di akhir dengan koreksi floating point, sehingga `0,9 + 0,15 = 1,05` menjadi `1,1`.
+- Tidak ada halaman `TEMPORARY` baru dan tidak ada dependency runtime baru.
+
+### Pengujian
+
+- `src/services/pricing.service.test.ts`: kombinasi `2 kaos + 1 celana panjang + 1 handuk = 1,3 kg`, kosong/nol, negatif/`NaN`/`Infinity`/string/jenis asing diabaikan, pembulatan `1,05 → 1,1` dan `0,05 → 0,1`, serta format `1,3`.
+- `src/components/customer/weight-estimator.test.tsx`: render `CheckoutForm` dengan fixture dari `buildSeedData`, klik `Buka kalkulator pakaian`, isi tiga jenis pakaian, klik `Gunakan hasil ini`, lalu memastikan field berisi `1,3` dan masih bisa diubah manual ke `4,2`; test kedua memastikan tombol `Hitung dari jumlah pakaian` membuka panel dan `Batal` menutupnya.
+- `vitest.config.ts`: pola `include` diperluas ke `src/**/*.test.tsx`.
+
+### Verifikasi
+
+| Perintah | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 24 file test, 170 test lulus (sebelumnya 23 file/163 test; bertambah 7, tidak ada yang dikurangi) |
+| `npm run build` | Berhasil; 33 rute statis/Partial Prerender |
+
+Uji manual di checkout dilakukan dengan Edge headless melalui CDP terhadap `next start` produksi: masuk sebagai Pelanggan, membuka katalog → detail mitra → pilih layanan, membuka kalkulator, mengisi 2 kaos + 1 celana panjang + 1 handuk, menerapkan hasil (`1,3`), lalu mengubah manual menjadi `4,2`. Ringkasan harga tetap tampil dan **0 error konsol**.
+
+Fase 6.5A selesai. Fase 7 masih menunggu rencana dan persetujuan terpisah.

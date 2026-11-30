@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { buildSeedData } from "@/data/seed";
+import { formatWeightInput } from "@/lib/utils/number-input";
 import {
   calculateBillableWeight,
   calculateCommission,
   calculatePrice,
+  estimateWeightFromItems,
   selectCompletedOrders,
   summarizePartnerEarnings,
 } from "./pricing.service";
@@ -61,6 +63,45 @@ describe("pricing service", () => {
   it("membulatkan berat ke atas dan komisi ke terdekat", () => {
     expect(calculateBillableWeight(3.01, 3)).toBe(4);
     expect(calculateCommission(25_500, 12.5)).toBe(3_188);
+  });
+
+  it("mengestimasi berat dari kombinasi jumlah pakaian", () => {
+    expect(
+      estimateWeightFromItems({
+        kaos: 2,
+        celana_panjang: 1,
+        handuk: 1,
+      }),
+    ).toBe(1.3);
+  });
+
+  it("mengembalikan nol untuk jumlah kosong atau nol", () => {
+    expect(estimateWeightFromItems({})).toBe(0);
+    expect(estimateWeightFromItems({ kaos: 0, jaket: 0 })).toBe(0);
+  });
+
+  it("mengabaikan jumlah negatif, bukan angka, dan jenis tidak dikenal", () => {
+    expect(
+      estimateWeightFromItems({
+        kaos: -2,
+        kemeja: Number.NaN,
+        jaket: Number.POSITIVE_INFINITY,
+        seprai: "1",
+        jenis_asing: 99,
+      }),
+    ).toBe(0);
+    expect(estimateWeightFromItems({ kaos: 1, jenis_asing: 99 })).toBe(0.2);
+  });
+
+  it("membulatkan estimasi ke satu angka desimal", () => {
+    expect(estimateWeightFromItems({ seprai: 1, sarung_bantal: 1 })).toBe(1.1);
+    expect(estimateWeightFromItems({ kaus_kaki: 1 })).toBe(0.1);
+  });
+
+  it("memformat estimasi sebagai input berat berkoma", () => {
+    expect(formatWeightInput(1.3)).toBe("1,3");
+    expect(formatWeightInput(0)).toBe("0,0");
+    expect(formatWeightInput(Number.NaN)).toBe("0,0");
   });
 
   it("mengagregasi pendapatan hanya dari pesanan selesai", async () => {

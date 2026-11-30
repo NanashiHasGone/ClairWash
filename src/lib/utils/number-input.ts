@@ -1,3 +1,9 @@
+export function formatWeightInput(kg: number): string {
+  const safeKg = Number.isFinite(kg) && kg > 0 ? kg : 0;
+
+  return safeKg.toFixed(1).replace(".", ",");
+}
+
 export function parseWeightInput(input: string): number | null {
   const trimmed = input.trim().replace(/\s/g, "");
 
