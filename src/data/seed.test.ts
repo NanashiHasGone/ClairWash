@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validateDataIntegrity } from "@/lib/data-integrity";
 import { createMemoryStorageAdapter } from "@/lib/storage/memory-storage.adapter";
+import { SCHEMA_VERSION } from "@/lib/storage/storage-migration";
 import { createContainer } from "@/services/container";
 import { buildSeedData, resetDemoData, seedIfNeeded } from "./seed";
 
@@ -59,6 +60,18 @@ describe("Lampiran A seed data", () => {
     expect(completed?.commissionAmount).toBe(2_800);
     expect(completed?.partnerNetAmount).toBe(25_200);
     expect(completed?.billableWeightKg).toBe(4);
+    expect(data.meta.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(data.orderAdjustments).toEqual([]);
+    expect(data.payments.every((payment) => payment.kind === "initial")).toBe(
+      true,
+    );
+    expect(
+      data.orders.every(
+        (order) =>
+          order.actualWeightKg === undefined &&
+          order.weightVerifiedAt === undefined,
+      ),
+    ).toBe(true);
 
     const integrity = validateDataIntegrity(data);
     expect(integrity.ok).toBe(true);

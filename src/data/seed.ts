@@ -19,6 +19,7 @@ import {
 import { createId } from "@/lib/utils/id";
 import { normalizeEmail } from "@/lib/utils/validation";
 import type { ServiceContainer } from "@/services/container";
+import { migrateLegacyData } from "@/services/migration.service";
 import { calculatePrice } from "@/services/pricing.service";
 import type {
   Address,
@@ -606,6 +607,10 @@ export async function seedIfNeeded(
 
   if (isMetaCurrent(metaResult.value)) {
     return ok(false);
+  }
+
+  if (metaResult.value?.schemaVersion === 1) {
+    return migrateLegacyData(container);
   }
 
   return rebuildSeed(container, options.now ?? new Date());
