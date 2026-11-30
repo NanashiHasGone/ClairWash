@@ -1,6 +1,16 @@
 import type { ZodError } from "zod";
 import { validateDataIntegrity } from "@/lib/data-integrity";
-import { canAccessOrder, requirePartner } from "@/lib/auth/permissions";
+import {
+  canAccessOrder,
+  canManagePartner,
+  requireCustomer,
+  requirePartner,
+} from "@/lib/auth/permissions";
+import {
+  evaluateAdjustment,
+  resolveAdjustmentPolicy,
+  type WeightAdjustmentPolicy,
+} from "@/lib/constants/adjustment-policy";
 import {
   actionRequiresNote,
   canTransition,
@@ -21,17 +31,23 @@ import {
 } from "@/lib/utils/date";
 import { createId } from "@/lib/utils/id";
 import {
+  approveAdjustmentInputSchema,
   createOrderInputSchema,
   customerSnapshotSyncSchema,
+  recordActualWeightInputSchema,
+  rejectAdjustmentInputSchema,
   transitionOrderInputSchema,
+  type AdjustmentDecisionSchemaInput,
   type CreateOrderInput as CreateOrderSchemaInput,
   type CustomerSnapshotSyncInput,
+  type RecordActualWeightSchemaInput,
   type TransitionOrderSchemaInput,
 } from "@/schemas/order";
 import type {
   ClairWashData,
   Notification,
   Order,
+  OrderAdjustment,
   OrderStatus,
   OrderStatusHistory,
   Partner,
@@ -44,10 +60,12 @@ import { createDefaultContainer, type ServiceContainer } from "./container";
 import {
   buildCashPayment,
   buildRefundedPayment,
+  createAdjustmentPayment,
   createInitialPayment,
   deriveOrderPaymentStatus,
 } from "./payment.service";
 import {
+  calculateAdjustedPrice,
   calculatePrice,
   selectCompletedOrders,
 } from "./pricing.service";
@@ -97,6 +115,15 @@ export interface OrderService {
     actorUserId: string,
   ): Result<CustomerOrderDetail | null>;
   transitionOrder(input: TransitionOrderInput): Result<TransitionOrderResult>;
+  recordActualWeight(
+    input: RecordActualWeightInput,
+  ): Result<WeightAdjustmentResult>;
+  approveAdjustment(
+    input: AdjustmentDecisionInput,
+  ): Result<AdjustmentApprovalResult>;
+  rejectAdjustment(
+    input: AdjustmentDecisionInput,
+  ): Result<AdjustmentRejectionResult>;
 }
 
 export interface ApplyOrderTransitionInput {
@@ -112,6 +139,33 @@ export type TransitionOrderInput = TransitionOrderSchemaInput & { now?: Date };
 
 export interface TransitionOrderResult {
   order: Order;
+  payment: Payment;
+  history: OrderStatusHistory;
+  notifications: Notification[];
+}
+
+export type RecordActualWeightInput = RecordActualWeightSchemaInput & {
+  now?: Date;
+  policy?: Partial<WeightAdjustmentPolicy>;
+};
+
+export type AdjustmentDecisionInput = AdjustmentDecisionSchemaInput & {
+  now?: Date;
+};
+
+export interface WeightAdjustmentResult {
+  order: Order;
+  adjustment: OrderAdjustment;
+  history: OrderStatusHistory;
+  payments: Payment[];
+  notifications: Notification[];
+}
+
+export type AdjustmentApprovalResult = WeightAdjustmentResult;
+
+export interface AdjustmentRejectionResult {
+  order: Order;
+  adjustment: OrderAdjustment;
   payment: Payment;
   history: OrderStatusHistory;
   notifications: Notification[];
@@ -967,6 +1021,595 @@ export function transitionOrder(
   });
 }
 
+function findPendingAdjustment(
+  store: ClairWashData,
+  orderId: string,
+): OrderAdjustment | undefined {
+  return store.orderAdjustments.find(
+    (item) => item.orderId === orderId && item.decision === "menunggu",
+  );
+}
+
+function calculateOrderAdjustedPrice(
+  order: Order,
+  actualWeightKg: number,
+) {
+  return calculateAdjustedPrice({
+    pricePerKg: order.pricePerKgSnapshot,
+    minimumChargeKg: order.minimumChargeKgSnapshot,
+    actualWeightKg,
+    fulfillmentMethod: order.fulfillmentMethod,
+    deliveryFee: order.deliveryFee,
+    commissionRate: order.commissionRateSnapshot,
+  });
+}
+
+function buildDifferencePayments(
+  order: Order,
+  adjustment: OrderAdjustment,
+  timestamp: string,
+  actorId: string,
+): Payment[] {
+  if (adjustment.differenceAmount === 0) {
+    return [];
+  }
+
+  return [
+    createAdjustmentPayment({
+      kind: adjustment.differenceAmount > 0 ? "top_up" : "partial_refund",
+      order,
+      amount: Math.abs(adjustment.differenceAmount),
+      now: new Date(timestamp),
+      recordedBy: actorId,
+    }),
+  ];
+}
+
+function applyAdjustedFields(
+  order: Order,
+  actualWeightKg: number,
+  price: ReturnType<typeof calculateOrderAdjustedPrice>,
+  payments: Payment[],
+  timestamp: string,
+): Order {
+  return {
+    ...order,
+    actualWeightKg,
+    weightVerifiedAt: order.weightVerifiedAt ?? timestamp,
+    billableWeightKg: price.billableWeightKg,
+    laundrySubtotal: price.laundrySubtotal,
+    deliveryFee: price.deliveryFee,
+    totalPrice: price.totalPrice,
+    commissionAmount: price.commissionAmount,
+    partnerNetAmount: price.partnerNetAmount,
+    paymentStatus: deriveOrderPaymentStatus(payments),
+    updatedAt: timestamp,
+  };
+}
+
+function buildAdjustmentNotifications(
+  order: Order,
+  recipientIds: readonly string[],
+  message: string,
+  timestamp: string,
+): Notification[] {
+  return [...new Set(recipientIds)].map((userId) => ({
+    id: createId("ntf_"),
+    userId,
+    orderId: order.id,
+    message,
+    createdAt: timestamp,
+  }));
+}
+
+export function recordActualWeight(
+  input: RecordActualWeightInput,
+  container: ServiceContainer = createDefaultContainer(),
+): Result<WeightAdjustmentResult> {
+  const { now, policy: policyOverrides, ...rawInput } = input;
+  const parsed = recordActualWeightInputSchema.safeParse(rawInput);
+
+  if (!parsed.success) {
+    return err(validationError(parsed.error));
+  }
+
+  if (now && Number.isNaN(now.getTime())) {
+    return err(createError("VALIDATION_FAILED", "Waktu penimbangan tidak valid."));
+  }
+
+  const policy = resolveAdjustmentPolicy(policyOverrides);
+
+  if (!policy.weighingEnabled) {
+    return err(
+      createError("VALIDATION_FAILED", "Penimbangan mitra sedang tidak aktif."),
+    );
+  }
+
+  const timestamp = nowIso(now);
+  const dataResult = collectData(container);
+
+  if (!dataResult.ok) {
+    return err(dataResult.error);
+  }
+
+  const store = dataResult.value;
+  const actor = store.users.find((item) => item.id === parsed.data.actorId.trim());
+  const partner = store.partners.find(
+    (item) => item.ownerId === parsed.data.actorId.trim(),
+  );
+
+  if (!actor || !partner || !canManagePartner(actor, partner)) {
+    return err(
+      createError("FORBIDDEN", "Hanya mitra pemilik pesanan yang dapat menimbang."),
+    );
+  }
+
+  const order = store.orders.find((item) => item.id === parsed.data.orderId.trim());
+
+  if (!order || order.partnerId !== partner?.id) {
+    return err(
+      createError("FORBIDDEN", "Anda tidak memiliki akses ke pesanan ini."),
+    );
+  }
+
+  if (order.status !== "received_at_partner") {
+    return err(
+      createError(
+        "CONFLICT",
+        "Berat aktual hanya dapat dicatat saat pesanan diterima mitra.",
+      ),
+    );
+  }
+
+  if (order.actualWeightKg !== undefined || order.weightVerifiedAt !== undefined) {
+    return err(
+      createError("CONFLICT", "Berat aktual pesanan ini sudah dicatat."),
+    );
+  }
+
+  const actualWeightKg = parsed.data.actualWeightKg;
+  const evaluation = evaluateAdjustment(
+    order.estimatedWeightKg,
+    actualWeightKg,
+    policy,
+  );
+
+  if (!evaluation.isWithinLimit) {
+    return err(
+      createError(
+        "VALIDATION_FAILED",
+        `Berat aktual tidak boleh melebihi ${policy.maxActualWeightKg} kg.`,
+      ),
+    );
+  }
+
+  const price = calculateOrderAdjustedPrice(order, actualWeightKg);
+  const differenceAmount = price.totalPrice - order.totalPrice;
+  const decision = evaluation.requiresApproval
+    ? "menunggu"
+    : "diterapkan_otomatis";
+  const adjustment: OrderAdjustment = {
+    id: createId("adj_"),
+    orderId: order.id,
+    estimatedWeightKg: order.estimatedWeightKg,
+    actualWeightKg,
+    previousTotalPrice: order.totalPrice,
+    adjustedTotalPrice: price.totalPrice,
+    differenceAmount,
+    result: evaluation.result,
+    decision,
+    requiredApproval: evaluation.requiresApproval,
+    recordedBy: actor.id,
+    createdAt: timestamp,
+    ...(evaluation.requiresApproval
+      ? {}
+      : { decidedBy: actor.id, decidedAt: timestamp }),
+  };
+  const orderPayments = store.payments.filter(
+    (item) => item.orderId === order.id,
+  );
+  const target: OrderStatus = evaluation.requiresApproval
+    ? "awaiting_customer_approval"
+    : order.serviceTypeSnapshot === "iron_only"
+      ? "ironing"
+      : "washing";
+  const transitioned = applyOrderTransition({
+    order,
+    to: target,
+    actor: "partner",
+    changedBy: actor.id,
+    now,
+  });
+
+  if (!transitioned.ok) {
+    return err(transitioned.error);
+  }
+
+  let updatedOrder: Order;
+  let nextPayments = orderPayments;
+
+  if (evaluation.requiresApproval) {
+    updatedOrder = {
+      ...transitioned.value.order,
+      actualWeightKg,
+      weightVerifiedAt: timestamp,
+    };
+  } else {
+    nextPayments = [
+      ...orderPayments,
+      ...buildDifferencePayments(order, adjustment, timestamp, actor.id),
+    ];
+    updatedOrder = applyAdjustedFields(
+      transitioned.value.order,
+      actualWeightKg,
+      price,
+      nextPayments,
+      timestamp,
+    );
+  }
+
+  const message = evaluation.requiresApproval
+    ? `Berat aktual ${order.orderCode} adalah ${actualWeightKg} kg dan menunggu persetujuan Anda.`
+    : `Berat aktual ${order.orderCode} adalah ${actualWeightKg} kg. Pesanan dilanjutkan dengan harga terbaru.`;
+  const notifications = buildAdjustmentNotifications(
+    updatedOrder,
+    [order.customerId, partner.ownerId],
+    message,
+    timestamp,
+  );
+  const nextData: ClairWashData = {
+    ...store,
+    orders: store.orders.map((item) =>
+      item.id === updatedOrder.id ? updatedOrder : item,
+    ),
+    orderAdjustments: [...store.orderAdjustments, adjustment],
+    payments: [
+      ...store.payments.map(
+        (item) =>
+          nextPayments.find((payment) => payment.id === item.id) ?? item,
+      ),
+      ...nextPayments.filter(
+        (payment) => !store.payments.some((item) => item.id === payment.id),
+      ),
+    ],
+    orderHistory: [...store.orderHistory, transitioned.value.history],
+    notifications: [...store.notifications, ...notifications],
+  };
+  const integrity = validateDataIntegrity(nextData);
+
+  if (!integrity.ok) {
+    return err(
+      createError(
+        "DATA_INTEGRITY",
+        integrity.error[0]?.message ?? "Data penyesuaian tidak konsisten.",
+      ),
+    );
+  }
+
+  const newPayments = nextPayments.filter(
+    (payment) => !store.payments.some((item) => item.id === payment.id),
+  );
+  const writes: Result<unknown, AppError>[] = [
+    container.repositories.orders.update(updatedOrder),
+    container.repositories.orderAdjustments.create(adjustment),
+    container.repositories.orderHistory.create(transitioned.value.history),
+    ...newPayments.map((payment) =>
+      container.repositories.payments.create(payment),
+    ),
+    ...notifications.map((notification) =>
+      container.repositories.notifications.create(notification),
+    ),
+  ];
+
+  for (const write of writes) {
+    if (!write.ok) {
+      return err(write.error);
+    }
+  }
+
+  return ok({
+    order: updatedOrder,
+    adjustment,
+    history: transitioned.value.history,
+    payments: nextPayments,
+    notifications,
+  });
+}
+
+export function approveAdjustment(
+  input: AdjustmentDecisionInput,
+  container: ServiceContainer = createDefaultContainer(),
+): Result<AdjustmentApprovalResult> {
+  const { now, ...rawInput } = input;
+  const parsed = approveAdjustmentInputSchema.safeParse(rawInput);
+
+  if (!parsed.success) {
+    return err(validationError(parsed.error));
+  }
+
+  if (now && Number.isNaN(now.getTime())) {
+    return err(createError("VALIDATION_FAILED", "Waktu persetujuan tidak valid."));
+  }
+
+  const timestamp = nowIso(now);
+  const dataResult = collectData(container);
+
+  if (!dataResult.ok) {
+    return err(dataResult.error);
+  }
+
+  const store = dataResult.value;
+  const actor = store.users.find((item) => item.id === parsed.data.actorId.trim());
+
+  if (!actor || !requireCustomer(actor)) {
+    return err(
+      createError("FORBIDDEN", "Hanya pelanggan aktif yang dapat menyetujui."),
+    );
+  }
+
+  const order = store.orders.find((item) => item.id === parsed.data.orderId.trim());
+
+  if (!order || order.customerId !== actor.id) {
+    return err(
+      createError("FORBIDDEN", "Anda tidak memiliki akses ke pesanan ini."),
+    );
+  }
+
+  if (order.status !== "awaiting_customer_approval") {
+    return err(
+      createError(
+        "CONFLICT",
+        "Pesanan ini tidak menunggu persetujuan penyesuaian.",
+      ),
+    );
+  }
+
+  const adjustment = findPendingAdjustment(store, order.id);
+
+  if (!adjustment) {
+    return err(
+      createError("NOT_FOUND", "Penyesuaian berat yang menunggu tidak ditemukan."),
+    );
+  }
+
+  const price = calculateOrderAdjustedPrice(order, adjustment.actualWeightKg);
+
+  if (price.totalPrice !== adjustment.adjustedTotalPrice) {
+    return err(
+      createError("DATA_INTEGRITY", "Rincian harga penyesuaian tidak cocok."),
+    );
+  }
+
+  const target: OrderStatus =
+    order.serviceTypeSnapshot === "iron_only" ? "ironing" : "washing";
+  const transitioned = applyOrderTransition({
+    order,
+    to: target,
+    actor: "customer",
+    changedBy: actor.id,
+    now,
+  });
+
+  if (!transitioned.ok) {
+    return err(transitioned.error);
+  }
+
+  const orderPayments = store.payments.filter(
+    (item) => item.orderId === order.id,
+  );
+  const newPayments = buildDifferencePayments(
+    order,
+    adjustment,
+    timestamp,
+    actor.id,
+  );
+  const nextPayments = [...orderPayments, ...newPayments];
+  const updatedOrder = applyAdjustedFields(
+    transitioned.value.order,
+    adjustment.actualWeightKg,
+    price,
+    nextPayments,
+    timestamp,
+  );
+  const updatedAdjustment: OrderAdjustment = {
+    ...adjustment,
+    decision: "disetujui",
+    decidedBy: actor.id,
+    decidedAt: timestamp,
+  };
+  const partner = store.partners.find((item) => item.id === order.partnerId);
+  const notifications = buildAdjustmentNotifications(
+    updatedOrder,
+    [order.customerId, ...(partner ? [partner.ownerId] : [])],
+    `Penyesuaian berat ${order.orderCode} disetujui. Pesanan dapat dilanjutkan.`,
+    timestamp,
+  );
+  const nextData: ClairWashData = {
+    ...store,
+    orders: store.orders.map((item) =>
+      item.id === updatedOrder.id ? updatedOrder : item,
+    ),
+    orderAdjustments: store.orderAdjustments.map((item) =>
+      item.id === updatedAdjustment.id ? updatedAdjustment : item,
+    ),
+    payments: [...store.payments, ...newPayments],
+    orderHistory: [...store.orderHistory, transitioned.value.history],
+    notifications: [...store.notifications, ...notifications],
+  };
+  const integrity = validateDataIntegrity(nextData);
+
+  if (!integrity.ok) {
+    return err(
+      createError(
+        "DATA_INTEGRITY",
+        integrity.error[0]?.message ?? "Data persetujuan tidak konsisten.",
+      ),
+    );
+  }
+
+  const writes: Result<unknown, AppError>[] = [
+    container.repositories.orders.update(updatedOrder),
+    container.repositories.orderAdjustments.update(updatedAdjustment),
+    container.repositories.orderHistory.create(transitioned.value.history),
+    ...newPayments.map((payment) =>
+      container.repositories.payments.create(payment),
+    ),
+    ...notifications.map((notification) =>
+      container.repositories.notifications.create(notification),
+    ),
+  ];
+
+  for (const write of writes) {
+    if (!write.ok) {
+      return err(write.error);
+    }
+  }
+
+  return ok({
+    order: updatedOrder,
+    adjustment: updatedAdjustment,
+    history: transitioned.value.history,
+    payments: nextPayments,
+    notifications,
+  });
+}
+
+export function rejectAdjustment(
+  input: AdjustmentDecisionInput,
+  container: ServiceContainer = createDefaultContainer(),
+): Result<AdjustmentRejectionResult> {
+  const { now, ...rawInput } = input;
+  const parsed = rejectAdjustmentInputSchema.safeParse(rawInput);
+
+  if (!parsed.success) {
+    return err(validationError(parsed.error));
+  }
+
+  if (now && Number.isNaN(now.getTime())) {
+    return err(createError("VALIDATION_FAILED", "Waktu penolakan tidak valid."));
+  }
+
+  const timestamp = nowIso(now);
+  const dataResult = collectData(container);
+
+  if (!dataResult.ok) {
+    return err(dataResult.error);
+  }
+
+  const store = dataResult.value;
+  const actor = store.users.find((item) => item.id === parsed.data.actorId.trim());
+
+  if (!actor || !requireCustomer(actor)) {
+    return err(
+      createError("FORBIDDEN", "Hanya pelanggan aktif yang dapat menolak."),
+    );
+  }
+
+  const order = store.orders.find((item) => item.id === parsed.data.orderId.trim());
+
+  if (!order || order.customerId !== actor.id) {
+    return err(
+      createError("FORBIDDEN", "Anda tidak memiliki akses ke pesanan ini."),
+    );
+  }
+
+  if (order.status !== "awaiting_customer_approval") {
+    return err(
+      createError(
+        "CONFLICT",
+        "Pesanan ini tidak menunggu persetujuan penyesuaian.",
+      ),
+    );
+  }
+
+  const adjustment = findPendingAdjustment(store, order.id);
+
+  if (!adjustment) {
+    return err(
+      createError("NOT_FOUND", "Penyesuaian berat yang menunggu tidak ditemukan."),
+    );
+  }
+
+  const updatedAdjustment: OrderAdjustment = {
+    ...adjustment,
+    decision: "ditolak",
+    decidedBy: actor.id,
+    decidedAt: timestamp,
+  };
+  const savedDecision = container.repositories.orderAdjustments.update(
+    updatedAdjustment,
+  );
+
+  if (!savedDecision.ok) {
+    return err(savedDecision.error);
+  }
+
+  const transitioned = transitionOrder(
+    {
+      orderId: order.id,
+      to: "cancelled",
+      actor: "customer",
+      userId: actor.id,
+      note: "Berat aktual ditolak pelanggan.",
+      now,
+    },
+    container,
+  );
+
+  if (!transitioned.ok) {
+    container.repositories.orderAdjustments.update(adjustment);
+    return err(transitioned.error);
+  }
+
+  const freshData = collectData(container);
+
+  if (!freshData.ok) {
+    return err(freshData.error);
+  }
+
+  const partner = freshData.value.partners.find(
+    (item) => item.id === order.partnerId,
+  );
+  const notification: Notification = {
+    id: createId("ntf_"),
+    userId: partner?.ownerId ?? actor.id,
+    orderId: order.id,
+    message: `Penyesuaian berat ${order.orderCode} ditolak pelanggan. Pesanan dibatalkan.`,
+    createdAt: timestamp,
+  };
+  const nextData: ClairWashData = {
+    ...freshData.value,
+    orderAdjustments: freshData.value.orderAdjustments.map((item) =>
+      item.id === updatedAdjustment.id ? updatedAdjustment : item,
+    ),
+    notifications: [...freshData.value.notifications, notification],
+  };
+  const integrity = validateDataIntegrity(nextData);
+
+  if (!integrity.ok) {
+    return err(
+      createError(
+        "DATA_INTEGRITY",
+        integrity.error[0]?.message ?? "Data penolakan tidak konsisten.",
+      ),
+    );
+  }
+
+  const savedNotification = container.repositories.notifications.create(notification);
+
+  if (!savedNotification.ok) {
+    return err(savedNotification.error);
+  }
+
+  return ok({
+    order: transitioned.value.order,
+    adjustment: updatedAdjustment,
+    payment: transitioned.value.payment,
+    history: transitioned.value.history,
+    notifications: [...transitioned.value.notifications, notification],
+  });
+}
+
 function syncCustomerSnapshots(
   input: CustomerSnapshotSyncInput,
   container: ServiceContainer,
@@ -1034,6 +1677,12 @@ export function createOrderService(
       getOrderDetailForPartner(orderId, actorUserId, container),
     transitionOrder: (input: TransitionOrderInput) =>
       transitionOrder(input, container),
+    recordActualWeight: (input: RecordActualWeightInput) =>
+      recordActualWeight(input, container),
+    approveAdjustment: (input: AdjustmentDecisionInput) =>
+      approveAdjustment(input, container),
+    rejectAdjustment: (input: AdjustmentDecisionInput) =>
+      rejectAdjustment(input, container),
   };
 }
 

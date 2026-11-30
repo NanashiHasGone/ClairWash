@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { WEIGHT_ADJUSTMENT_POLICY } from "@/lib/constants/adjustment-policy";
 import { parseJakartaDateTimeInput } from "@/lib/utils/date";
 import { parseWeightInput } from "@/lib/utils/number-input";
 import {
@@ -144,6 +145,40 @@ export const transitionOrderInputSchema = z.object({
   userId: z.string().trim().min(1, "Id pengguna wajib diisi."),
   note: z.string().trim().max(300, "Alasan maksimal 300 karakter.").optional(),
 });
+
+const actualWeightKgSchema = z.preprocess(
+  (value) => (typeof value === "string" ? parseWeightInput(value) : value),
+  z
+    .number({
+      message: "Berat aktual harus angka positif, misalnya 3,9.",
+    })
+    .finite("Berat aktual harus berupa angka.")
+    .positive("Berat aktual harus lebih dari 0.")
+    .max(
+      WEIGHT_ADJUSTMENT_POLICY.maxActualWeightKg,
+      `Berat aktual tidak boleh melebihi ${WEIGHT_ADJUSTMENT_POLICY.maxActualWeightKg} kg.`,
+    ),
+);
+
+export const recordActualWeightInputSchema = z.object({
+  orderId: z.string().trim().min(1, "Id pesanan wajib diisi."),
+  actorId: z.string().trim().min(1, "Id pengguna wajib diisi."),
+  actualWeightKg: actualWeightKgSchema,
+});
+
+export const approveAdjustmentInputSchema = z.object({
+  orderId: z.string().trim().min(1, "Id pesanan wajib diisi."),
+  actorId: z.string().trim().min(1, "Id pengguna wajib diisi."),
+});
+
+export const rejectAdjustmentInputSchema = approveAdjustmentInputSchema;
+
+export type RecordActualWeightSchemaInput = z.input<
+  typeof recordActualWeightInputSchema
+>;
+export type AdjustmentDecisionSchemaInput = z.infer<
+  typeof approveAdjustmentInputSchema
+>;
 
 export type CreateOrderInput = z.infer<typeof createOrderInputSchema>;
 export type CheckoutFormInput = z.input<typeof checkoutFormSchema>;

@@ -1,7 +1,12 @@
+import { evaluateAdjustment } from "@/lib/constants/adjustment-policy";
 import type { AppErrorCode } from "@/lib/errors";
 import { err, ok, type Result } from "@/lib/result";
 import { SCHEMA_VERSION } from "@/lib/storage/storage-migration";
-import { calculatePrice } from "@/services/pricing.service";
+import { deriveOrderPaymentStatus } from "@/services/payment.service";
+import {
+  calculateAdjustedPrice,
+  calculatePrice,
+} from "@/services/pricing.service";
 import type { ClairWashData } from "@/types/entities";
 
 export interface DataIntegrityProblem {
@@ -35,6 +40,9 @@ export function validateDataIntegrity(
   ensureUnique(data.services, "Layanan");
   ensureUnique(data.addresses, "Alamat");
   ensureUnique(data.orders, "Pesanan");
+  ensureUnique(data.orderHistory, "Riwayat pesanan");
+  ensureUnique(data.orderAdjustments, "Penyesuaian pesanan");
+  ensureUnique(data.payments, "Pembayaran");
 
   const emails = new Set<string>();
   for (const user of data.users) {
@@ -69,6 +77,43 @@ export function validateDataIntegrity(
     }
   }
 
+  for (const adjustment of data.orderAdjustments) {
+    const order = data.orders.find((item) => item.id === adjustment.orderId);
+
+    if (!order) {
+      add("DATA_INTEGRITY", `Penyesuaian ${adjustment.id} tidak memiliki pesanan.`);
+    }
+    if (adjustment.estimatedWeightKg <= 0 || adjustment.actualWeightKg <= 0) {
+      add("DATA_INTEGRITY", `Penyesuaian ${adjustment.id} memiliki berat tidak valid.`);
+    }
+    const expectedResult = evaluateAdjustment(
+      adjustment.estimatedWeightKg,
+      adjustment.actualWeightKg,
+    ).result;
+    if (adjustment.result !== expectedResult) {
+      add("DATA_INTEGRITY", `Penyesuaian ${adjustment.id} memiliki hasil tidak cocok.`);
+    }
+    if (
+      adjustment.result === "tidak_berubah" &&
+      adjustment.differenceAmount !== 0
+    ) {
+      add("DATA_INTEGRITY", `Penyesuaian ${adjustment.id} memiliki selisih tidak cocok.`);
+    }
+    if (
+      adjustment.adjustedTotalPrice - adjustment.previousTotalPrice !==
+      adjustment.differenceAmount
+    ) {
+      add("DATA_INTEGRITY", `Penyesuaian ${adjustment.id} memiliki harga tidak cocok.`);
+    }
+    if (adjustment.decision === "menunggu") {
+      if (adjustment.decidedBy || adjustment.decidedAt) {
+        add("DATA_INTEGRITY", `Penyesuaian ${adjustment.id} masih menunggu tetapi sudah diputuskan.`);
+      }
+    } else if (!adjustment.decidedBy || !adjustment.decidedAt) {
+      add("DATA_INTEGRITY", `Penyesuaian ${adjustment.id} tidak memiliki keputusan.`);
+    }
+  }
+
   for (const order of data.orders) {
     const customer = data.users.find((user) => user.id === order.customerId);
     const partner = data.partners.find((item) => item.id === order.partnerId);
@@ -94,14 +139,32 @@ export function validateDataIntegrity(
     ) {
       add("DATA_INTEGRITY", `Snapshot pelanggan ${order.orderCode} tidak cocok.`);
     }
-    const expected = calculatePrice({
+    const pendingAdjustment = data.orderAdjustments.find(
+      (item) => item.orderId === order.id && item.decision === "menunggu",
+    );
+    const priceInput = {
       pricePerKg: order.pricePerKgSnapshot,
       minimumChargeKg: order.minimumChargeKgSnapshot,
-      estimatedWeightKg: order.estimatedWeightKg,
       fulfillmentMethod: order.fulfillmentMethod,
       deliveryFee: order.deliveryFee,
       commissionRate: order.commissionRateSnapshot,
-    });
+    };
+    const appliedAdjustment = data.orderAdjustments.find(
+      (item) =>
+        item.orderId === order.id &&
+        (item.decision === "diterapkan_otomatis" ||
+          item.decision === "disetujui"),
+    );
+    const expected =
+      pendingAdjustment || !appliedAdjustment
+        ? calculatePrice({
+            ...priceInput,
+            estimatedWeightKg: order.estimatedWeightKg,
+          })
+        : calculateAdjustedPrice({
+            ...priceInput,
+            actualWeightKg: appliedAdjustment.actualWeightKg,
+          });
 
     if (
       order.billableWeightKg !== expected.billableWeightKg ||
@@ -150,34 +213,82 @@ export function validateDataIntegrity(
       }
     }
 
-    const payments = data.payments.filter((item) => item.orderId === order.id);
+    const orderAdjustments = data.orderAdjustments.filter(
+      (item) => item.orderId === order.id,
+    );
 
-    if (payments.length !== 1) {
-      add("DATA_INTEGRITY", `Pesanan ${order.orderCode} harus memiliki satu pembayaran.`);
+    if (pendingAdjustment && order.status !== "awaiting_customer_approval") {
+      add("DATA_INTEGRITY", `Pesanan ${order.orderCode} memiliki penyesuaian menunggu di status lain.`);
+    }
+    if (
+      order.status === "awaiting_customer_approval" &&
+      orderAdjustments.filter((item) => item.decision === "menunggu").length !== 1
+    ) {
+      add("DATA_INTEGRITY", `Pesanan ${order.orderCode} wajib memiliki satu penyesuaian menunggu.`);
+    }
+    if (order.actualWeightKg !== undefined && !order.weightVerifiedAt) {
+      add("DATA_INTEGRITY", `Pesanan ${order.orderCode} memiliki berat aktual tanpa waktu verifikasi.`);
+    }
+    if (order.actualWeightKg === undefined && order.weightVerifiedAt) {
+      add("DATA_INTEGRITY", `Pesanan ${order.orderCode} memiliki waktu verifikasi tanpa berat aktual.`);
+    }
+
+    const payments = data.payments.filter((item) => item.orderId === order.id);
+    const initialPayments = payments.filter((item) => item.kind === "initial");
+    const topUpPayments = payments.filter((item) => item.kind === "top_up");
+    const refundPayments = payments.filter((item) => item.kind === "partial_refund");
+
+    if (initialPayments.length !== 1) {
+      add("DATA_INTEGRITY", `Pesanan ${order.orderCode} wajib memiliki satu pembayaran awal.`);
     } else {
-      const payment = payments[0];
+      const initial = initialPayments[0];
+      const originalPrice = calculatePrice({
+        ...priceInput,
+        estimatedWeightKg: order.estimatedWeightKg,
+      });
       if (
-        payment.amount !== order.totalPrice ||
-        payment.method !== order.paymentMethod ||
-        payment.status !== order.paymentStatus
+        initial.amount !== originalPrice.totalPrice ||
+        initial.method !== order.paymentMethod
       ) {
-        add("DATA_INTEGRITY", `Pembayaran ${order.orderCode} tidak cocok.`);
+        add("DATA_INTEGRITY", `Pembayaran awal ${order.orderCode} tidak cocok.`);
       }
+    }
+    if (topUpPayments.length > 1 || refundPayments.length > 1) {
+      add("DATA_INTEGRITY", `Pesanan ${order.orderCode} memiliki pembayaran penyesuaian ganda.`);
+    }
+    if (deriveOrderPaymentStatus(payments) !== order.paymentStatus) {
+      add("DATA_INTEGRITY", `Pembayaran ${order.orderCode} tidak cocok.`);
+    }
+    for (const payment of topUpPayments) {
+      const matching = orderAdjustments.find(
+        (item) => item.differenceAmount === payment.amount,
+      );
       if (
-        order.status === "completed" &&
-        order.paymentMethod === "cash" &&
-        payment.status !== "paid"
+        !matching ||
+        matching.differenceAmount <= 0 ||
+        (payment.status !== "unpaid" && payment.status !== "paid")
       ) {
-        add("DATA_INTEGRITY", `Pesanan tunai selesai ${order.orderCode} belum dibayar.`);
+        add("DATA_INTEGRITY", `Top up ${order.orderCode} tidak sesuai penyesuaian.`);
       }
-      if (
-        (order.status === "rejected" || order.status === "cancelled") &&
-        order.paymentStatus === "paid"
-      ) {
-        add("DATA_INTEGRITY", `Pesanan ${order.orderCode} harus direfund.`);
+    }
+    for (const payment of refundPayments) {
+      const matching = orderAdjustments.find(
+        (item) => item.differenceAmount === -payment.amount,
+      );
+      if (!matching || matching.differenceAmount >= 0 || payment.status !== "refunded") {
+        add("DATA_INTEGRITY", `Pengembalian sebagian ${order.orderCode} tidak sesuai penyesuaian.`);
       }
+    }
+    if (
+      (order.status === "rejected" || order.status === "cancelled") &&
+      order.paymentStatus === "paid"
+    ) {
+      add("DATA_INTEGRITY", `Pesanan ${order.orderCode} harus direfund.`);
+    }
+    for (const payment of payments) {
       if (
         payment.status === "paid" &&
+        payment.kind !== "partial_refund" &&
         order.paymentMethod === "digital_simulated" &&
         !payment.reference
       ) {
