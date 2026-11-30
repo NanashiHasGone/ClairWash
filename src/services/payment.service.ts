@@ -33,6 +33,7 @@ export function createInitialPayment(
   return {
     id: createId("pay_"),
     orderId: order.id,
+    kind: "initial",
     method: order.paymentMethod,
     amount: order.totalPrice,
     status: "unpaid",

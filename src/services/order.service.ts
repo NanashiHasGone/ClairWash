@@ -121,7 +121,7 @@ function validationError(error: ZodError): AppError {
   );
 }
 
-function collectData(container: ServiceContainer): Result<ClairWashData, AppError> {
+export function collectData(container: ServiceContainer): Result<ClairWashData, AppError> {
   const users = container.repositories.users.getAll();
   if (!users.ok) {
     return err(users.error);
@@ -155,6 +155,11 @@ function collectData(container: ServiceContainer): Result<ClairWashData, AppErro
   const orderHistory = container.repositories.orderHistory.getAll();
   if (!orderHistory.ok) {
     return err(orderHistory.error);
+  }
+
+  const adjustmentsResult = container.repositories.orderAdjustments.getAll();
+  if (!adjustmentsResult.ok) {
+    return err(adjustmentsResult.error);
   }
 
   const payments = container.repositories.payments.getAll();
@@ -193,6 +198,7 @@ function collectData(container: ServiceContainer): Result<ClairWashData, AppErro
     addresses: addresses.value,
     orders: orders.value,
     orderHistory: orderHistory.value,
+    orderAdjustments: adjustmentsResult.value,
     payments: payments.value,
     notifications: notifications.value,
     settings,

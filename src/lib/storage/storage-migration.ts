@@ -1,7 +1,7 @@
 import { nowIso } from "@/lib/utils/date";
 import type { AppMeta } from "@/types/entities";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const META_ID = "meta";
 export const SETTINGS_ID = "settings";
 

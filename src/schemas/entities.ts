@@ -1,7 +1,10 @@
 import { z } from "zod";
 import {
+  ADJUSTMENT_DECISIONS,
+  ADJUSTMENT_RESULTS,
   FULFILLMENT_METHODS,
   ORDER_STATUSES,
+  PAYMENT_KINDS,
   PAYMENT_METHODS,
   PAYMENT_STATUSES,
   ROLES,
@@ -13,6 +16,7 @@ import {
   type LaundryService,
   type Notification,
   type Order,
+  type OrderAdjustment,
   type OrderStatusHistory,
   type Partner,
   type Payment,
@@ -110,6 +114,8 @@ export const orderSchema = z.object({
   minimumChargeKgSnapshot: z.number().positive(),
   commissionRateSnapshot: z.number().nonnegative(),
   estimatedWeightKg: z.number().positive(),
+  actualWeightKg: z.number().positive().optional(),
+  weightVerifiedAt: isoDate.optional(),
   billableWeightKg: z.number().positive(),
   fulfillmentMethod: z.enum(FULFILLMENT_METHODS),
   pickupAddress: pickupAddressSchema.optional(),
@@ -141,9 +147,27 @@ export const orderStatusHistorySchema = z.object({
   createdAt: isoDate,
 }) satisfies z.ZodType<OrderStatusHistory>;
 
+export const orderAdjustmentSchema = z.object({
+  id: z.string().min(1),
+  orderId: z.string().min(1),
+  estimatedWeightKg: z.number().positive(),
+  actualWeightKg: z.number().positive(),
+  previousTotalPrice: z.number().nonnegative(),
+  adjustedTotalPrice: z.number().nonnegative(),
+  differenceAmount: z.number().int(),
+  result: z.enum(ADJUSTMENT_RESULTS),
+  decision: z.enum(ADJUSTMENT_DECISIONS),
+  requiredApproval: z.boolean(),
+  recordedBy: z.string().min(1),
+  decidedBy: z.string().min(1).optional(),
+  createdAt: isoDate,
+  decidedAt: isoDate.optional(),
+}) satisfies z.ZodType<OrderAdjustment>;
+
 export const paymentSchema = z.object({
   id: z.string().min(1),
   orderId: z.string().min(1),
+  kind: z.enum(PAYMENT_KINDS).default("initial"),
   method: z.enum(PAYMENT_METHODS),
   amount: z.number().nonnegative(),
   status: z.enum(PAYMENT_STATUSES),

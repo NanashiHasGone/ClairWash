@@ -69,6 +69,7 @@ function snapshotData(container: ServiceContainer): ClairWashData {
     addresses: unwrap(container.repositories.addresses.getAll()),
     orders: unwrap(container.repositories.orders.getAll()),
     orderHistory: unwrap(container.repositories.orderHistory.getAll()),
+    orderAdjustments: unwrap(container.repositories.orderAdjustments.getAll()),
     payments: unwrap(container.repositories.payments.getAll()),
     notifications: unwrap(container.repositories.notifications.getAll()),
     settings,

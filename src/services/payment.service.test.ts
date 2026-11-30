@@ -178,6 +178,7 @@ describe("payment transition builders", () => {
   const paidPayment: Payment = {
     id: "pay_1",
     orderId: "ord_1",
+    kind: "initial",
     method: "digital_simulated",
     amount: 38_000,
     status: "paid",
@@ -188,6 +189,7 @@ describe("payment transition builders", () => {
   const cashPayment: Payment = {
     id: "pay_2",
     orderId: "ord_2",
+    kind: "initial",
     method: "cash",
     amount: 18_000,
     status: "unpaid",

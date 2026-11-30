@@ -139,6 +139,8 @@ export interface Order {
   minimumChargeKgSnapshot: number;
   commissionRateSnapshot: number;
   estimatedWeightKg: number;
+  actualWeightKg?: number;
+  weightVerifiedAt?: string;
   billableWeightKg: number;
   fulfillmentMethod: FulfillmentMethod;
   pickupAddress?: PickupAddress;
@@ -173,6 +175,7 @@ export interface OrderStatusHistory {
 export interface Payment {
   id: string;
   orderId: string;
+  kind: PaymentKind;
   method: PaymentMethod;
   amount: number;
   status: PaymentStatus;
@@ -181,6 +184,23 @@ export interface Payment {
   refundedAt?: string;
   recordedBy?: string;
   createdAt: string;
+}
+
+export interface OrderAdjustment {
+  id: string;
+  orderId: string;
+  estimatedWeightKg: number;
+  actualWeightKg: number;
+  previousTotalPrice: number;
+  adjustedTotalPrice: number;
+  differenceAmount: number;
+  result: AdjustmentResult;
+  decision: AdjustmentDecision;
+  requiredApproval: boolean;
+  recordedBy: string;
+  decidedBy?: string;
+  createdAt: string;
+  decidedAt?: string;
 }
 
 export interface Notification {
@@ -221,6 +241,7 @@ export interface ClairWashData {
   addresses: Address[];
   orders: Order[];
   orderHistory: OrderStatusHistory[];
+  orderAdjustments: OrderAdjustment[];
   payments: Payment[];
   notifications: Notification[];
   settings: PlatformSettings;
