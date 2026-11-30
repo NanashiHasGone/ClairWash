@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSeedData, seedIfNeeded } from "@/data/seed";
+import { WEIGHT_ADJUSTMENT_POLICY } from "@/lib/constants/adjustment-policy";
 import { validateDataIntegrity } from "@/lib/data-integrity";
 import { createError, type AppError } from "@/lib/errors";
 import { err, type Result } from "@/lib/result";
@@ -16,6 +17,7 @@ import { createContainer, type ServiceContainer } from "./container";
 import {
   applyOrderTransition,
   approveAdjustment,
+  buildWeightAdjustmentPreview,
   createOrder,
   createOrderService,
   getAllowedActions,
@@ -27,6 +29,7 @@ import {
   listOrdersForPartner,
   recordActualWeight,
   rejectAdjustment,
+  selectOrderActions,
   transitionOrder,
   type CreateOrderInput,
   type CreateOrderResult,
@@ -718,9 +721,102 @@ async function receivedOrder(): Promise<{
   };
 }
 
+describe("pratinjau penimbangan dan seleksi aksi", () => {
+  it("menampilkan total akhir yang sama untuk 3,4 kg menjadi 3,9 kg", async () => {
+    const { order } = await receivedOrder();
+
+    const preview = unwrap(buildWeightAdjustmentPreview(order, "3,9"));
+
+    expect(preview.actualWeightKg).toBe(3.9);
+    expect(preview.billableWeightKg).toBe(4);
+    expect(preview.totalPrice).toBe(38_000);
+    expect(preview.differenceAmount).toBe(0);
+    expect(preview.result).toBe("naik");
+    expect(preview.decision).toBe("diterapkan_otomatis");
+    expect(preview.requiresApproval).toBe(false);
+  });
+
+  it("menampilkan kekurangan Rp7.000 untuk 4,5 kg dan memerlukan persetujuan", async () => {
+    const { order } = await receivedOrder();
+
+    const preview = unwrap(buildWeightAdjustmentPreview(order, "4,5"));
+
+    expect(preview.totalPrice).toBe(45_000);
+    expect(preview.differenceAmount).toBe(7_000);
+    expect(preview.result).toBe("naik");
+    expect(preview.decision).toBe("menunggu");
+    expect(preview.requiresApproval).toBe(true);
+  });
+
+  it("menampilkan pengembalian Rp7.000 untuk 2,2 kg tanpa persetujuan", async () => {
+    const { order } = await receivedOrder();
+
+    const preview = unwrap(buildWeightAdjustmentPreview(order, 2.2));
+
+    expect(preview.totalPrice).toBe(31_000);
+    expect(preview.differenceAmount).toBe(-7_000);
+    expect(preview.result).toBe("turun");
+    expect(preview.decision).toBe("diterapkan_otomatis");
+    expect(preview.requiresApproval).toBe(false);
+  });
+
+  it("menolak berat timbangan yang bukan angka positif", async () => {
+    const { order } = await receivedOrder();
+    const invalid = buildWeightAdjustmentPreview(order, "tidak ada angka");
+
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) {
+      expect(invalid.error.code).toBe("VALIDATION_FAILED");
+    }
+  });
+
+  it("mengubah pratinjau saat ambang di adjustment-policy diubah tanpa mengubah komponen", async () => {
+    const { order } = await receivedOrder();
+    const originalThreshold = WEIGHT_ADJUSTMENT_POLICY.approvalThresholdPercent;
+
+    try {
+      Object.assign(WEIGHT_ADJUSTMENT_POLICY, {
+        approvalThresholdPercent: 50,
+      });
+      const preview = unwrap(buildWeightAdjustmentPreview(order, 4.5));
+      expect(preview.requiresApproval).toBe(false);
+      expect(preview.decision).toBe("diterapkan_otomatis");
+    } finally {
+      Object.assign(WEIGHT_ADJUSTMENT_POLICY, {
+        approvalThresholdPercent: originalThreshold,
+      });
+    }
+
+    const restored = unwrap(buildWeightAdjustmentPreview(order, 4.5));
+    expect(restored.requiresApproval).toBe(true);
+  });
+
+  it("menyembunyikan tombol mulai cuci sampai berat aktual dicatat", async () => {
+    const { order } = await receivedOrder();
+
+    expect(
+      getAllowedActions(order, "partner").map((action) => action.type),
+    ).toContain("start_washing");
+    expect(selectOrderActions(order, "partner").map((action) => action.type)).toEqual(
+      ["record_weight"],
+    );
+  });
+
+  it("memulihkan tombol mulai cuci saat penimbangan nonaktif", async () => {
+    const { order } = await receivedOrder();
+
+    expect(
+      selectOrderActions(order, "partner", { weighingEnabled: false }).map(
+        (action) => action.type,
+      ),
+    ).toEqual(["start_washing"]);
+  });
+});
+
 describe("weight adjustment service", () => {
   it("mencatat berat tanpa perubahan harga dan tanpa top_up", async () => {
-    const { container, order, partnerUserId } = await receivedOrder();
+    const { container, order, partnerUserId, customerUserId } =
+      await receivedOrder();
 
     const result = unwrap(
       recordActualWeight(
@@ -741,6 +837,12 @@ describe("weight adjustment service", () => {
     expect(result.adjustment.decision).toBe("diterapkan_otomatis");
     expect(result.adjustment.differenceAmount).toBe(0);
     expect(result.payments).toHaveLength(1);
+
+    const detail = unwrap(
+      getOrderDetailForCustomer(order.id, customerUserId, container),
+    );
+    expect(detail?.adjustment?.id).toBe(result.adjustment.id);
+    expect(detail?.payments).toHaveLength(1);
   });
 
   it("menunggu persetujuan untuk kenaikan di atas ambang sebelum mencuci", async () => {
@@ -1365,6 +1467,8 @@ describe("customer order queries", () => {
     );
     expect(detail?.order.orderCode).toBe(order.orderCode);
     expect(detail?.payment?.status).toBe("paid");
+    expect(detail?.payments).toHaveLength(1);
+    expect(detail?.adjustment).toBeNull();
     expect(detail?.history).toHaveLength(11);
     expect(detail?.partner?.businessName).toBe("Segar Laundry Kampus");
 

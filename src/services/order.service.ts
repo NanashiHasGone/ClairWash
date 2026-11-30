@@ -30,6 +30,7 @@ import {
   nowIso,
 } from "@/lib/utils/date";
 import { createId } from "@/lib/utils/id";
+import { parseWeightInput } from "@/lib/utils/number-input";
 import {
   approveAdjustmentInputSchema,
   createOrderInputSchema,
@@ -82,8 +83,21 @@ export interface CreateOrderResult {
 export interface CustomerOrderDetail {
   order: Order;
   payment: Payment | null;
+  payments: Payment[];
+  adjustment: OrderAdjustment | null;
   history: OrderStatusHistory[];
   partner: Partner | null;
+}
+
+export interface WeightAdjustmentPreview {
+  actualWeightKg: number;
+  billableWeightKg: number;
+  totalPrice: number;
+  differenceAmount: number;
+  result: OrderAdjustment["result"];
+  requiresApproval: boolean;
+  decision: Extract<OrderAdjustment["decision"], "diterapkan_otomatis" | "menunggu">;
+  isWithinLimit: boolean;
 }
 
 export interface OrderAction {
@@ -651,6 +665,126 @@ export function getAllowedActions(
   }));
 }
 
+export function buildWeightAdjustmentPreview(
+  order: Order,
+  actualWeightInput: string | number,
+  policyOverrides: Partial<WeightAdjustmentPolicy> = {},
+): Result<WeightAdjustmentPreview> {
+  const actualWeightKg =
+    typeof actualWeightInput === "string"
+      ? parseWeightInput(actualWeightInput)
+      : actualWeightInput;
+
+  if (
+    actualWeightKg === null ||
+    !Number.isFinite(actualWeightKg) ||
+    actualWeightKg <= 0
+  ) {
+    return err(
+      createError(
+        "VALIDATION_FAILED",
+        "Berat timbangan harus angka positif, misalnya 3,9.",
+      ),
+    );
+  }
+
+  const policy = resolveAdjustmentPolicy(policyOverrides);
+  const evaluation = evaluateAdjustment(
+    order.estimatedWeightKg,
+    actualWeightKg,
+    policy,
+  );
+
+  if (!evaluation.isWithinLimit) {
+    return err(
+      createError(
+        "VALIDATION_FAILED",
+        `Berat aktual tidak boleh melebihi ${policy.maxActualWeightKg} kg.`,
+      ),
+    );
+  }
+
+  const price = calculateOrderAdjustedPrice(order, actualWeightKg);
+
+  return ok({
+    actualWeightKg,
+    billableWeightKg: price.billableWeightKg,
+    totalPrice: price.totalPrice,
+    differenceAmount: price.totalPrice - order.totalPrice,
+    result: evaluation.result,
+    requiresApproval: evaluation.requiresApproval,
+    decision: evaluation.requiresApproval ? "menunggu" : "diterapkan_otomatis",
+    isWithinLimit: evaluation.isWithinLimit,
+  });
+}
+
+export function selectOrderActions(
+  order: Pick<
+    Order,
+    "status" | "serviceTypeSnapshot" | "fulfillmentMethod" | "actualWeightKg"
+  >,
+  actor: Role,
+  policyOverrides: Partial<WeightAdjustmentPolicy> = {},
+): OrderAction[] {
+  const actions = getAllowedActions(order, actor);
+  const isAwaitingWeight =
+    actor === "partner" &&
+    order.status === "received_at_partner" &&
+    order.actualWeightKg === undefined;
+
+  if (!isAwaitingWeight) {
+    return actions;
+  }
+
+  const policy = resolveAdjustmentPolicy(policyOverrides);
+
+  return policy.weighingEnabled
+    ? actions.filter((action) => action.kind === "service")
+    : actions.filter((action) => action.kind === "transition");
+}
+
+function selectOrderAdjustment(
+  store: ClairWashData,
+  orderId: string,
+): OrderAdjustment | null {
+  const adjustments = store.orderAdjustments.filter(
+    (item) => item.orderId === orderId,
+  );
+  const pending = adjustments.find((item) => item.decision === "menunggu");
+
+  if (pending) {
+    return pending;
+  }
+
+  return (
+    [...adjustments].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    )[0] ?? null
+  );
+}
+
+function buildOrderDetail(
+  store: ClairWashData,
+  order: Order,
+): CustomerOrderDetail {
+  const payments = store.payments
+    .filter((item) => item.orderId === order.id)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const history = store.orderHistory
+    .filter((item) => item.orderId === order.id)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const partner = store.partners.find((item) => item.id === order.partnerId) ?? null;
+
+  return {
+    order,
+    payment: payments[0] ?? null,
+    payments,
+    adjustment: selectOrderAdjustment(store, order.id),
+    history,
+    partner,
+  };
+}
+
 export function listOrdersForCustomer(
   customerId: string,
   container: ServiceContainer = createDefaultContainer(),
@@ -720,15 +854,7 @@ export function getOrderDetailForCustomer(
     return ok(null);
   }
 
-  const payment =
-    store.payments.find((item) => item.orderId === order.id) ?? null;
-  const history = store.orderHistory
-    .filter((item) => item.orderId === order.id)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const partner =
-    store.partners.find((item) => item.id === order.partnerId) ?? null;
-
-  return ok({ order, payment, history, partner });
+  return ok(buildOrderDetail(store, order));
 }
 
 function resolvePartnerScope(
@@ -831,15 +957,7 @@ export function getOrderDetailForPartner(
     return ok(null);
   }
 
-  const payment =
-    store.payments.find((item) => item.orderId === order.id) ?? null;
-  const history = store.orderHistory
-    .filter((item) => item.orderId === order.id)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const partner =
-    store.partners.find((item) => item.id === order.partnerId) ?? null;
-
-  return ok({ order, payment, history, partner });
+  return ok(buildOrderDetail(store, order));
 }
 
 function buildTransitionNotifications(

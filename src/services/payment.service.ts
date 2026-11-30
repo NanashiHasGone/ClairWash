@@ -85,6 +85,24 @@ export function deriveOrderPaymentStatus(
   return "unpaid";
 }
 
+export interface AdjustmentPayments {
+  topUp: Payment | null;
+  partialRefund: Payment | null;
+}
+
+export function selectAdjustmentPayments(
+  payments: readonly Payment[],
+): AdjustmentPayments {
+  return {
+    topUp:
+      payments.find(
+        (payment) => payment.kind === "top_up" && payment.status === "unpaid",
+      ) ?? null,
+    partialRefund:
+      payments.find((payment) => payment.kind === "partial_refund") ?? null,
+  };
+}
+
 export function createAdjustmentPayment(input: AdjustmentPaymentInput): Payment {
   const timestamp = nowIso(input.now);
   const isTopUp = input.kind === "top_up";
@@ -208,12 +226,9 @@ function findPendingTopUp(
   }
 
   return ok(
-    result.value.find(
-      (payment) =>
-        payment.orderId === orderId &&
-        payment.kind === "top_up" &&
-        payment.status === "unpaid",
-    ) ?? null,
+    selectAdjustmentPayments(
+      result.value.filter((payment) => payment.orderId === orderId),
+    ).topUp,
   );
 }
 

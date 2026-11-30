@@ -14,6 +14,7 @@ import {
   createInitialPayment,
   createPaymentService,
   deriveOrderPaymentStatus,
+  selectAdjustmentPayments,
 } from "./payment.service";
 
 const seedTime = new Date("2026-11-29T09:00:00.000Z");
@@ -227,6 +228,23 @@ describe("adjustment payments", () => {
     expect(deriveOrderPaymentStatus([unpaidPayment, refundPayment])).toBe(
       "unpaid",
     );
+  });
+
+  it("memilih kekurangan aktif dan pengembalian sebagian", () => {
+    expect(
+      selectAdjustmentPayments([
+        paidPayment,
+        topUpPayment,
+        refundPayment,
+      ]),
+    ).toEqual({ topUp: topUpPayment, partialRefund: refundPayment });
+
+    expect(
+      selectAdjustmentPayments([
+        paidPayment,
+        { ...topUpPayment, status: "paid" },
+      ]),
+    ).toEqual({ topUp: null, partialRefund: null });
   });
 
   it("membangun top_up unpaid dan partial_refund dengan referensi simulasi", () => {
