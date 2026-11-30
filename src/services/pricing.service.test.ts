@@ -4,6 +4,7 @@ import {
   calculateBillableWeight,
   calculateCommission,
   calculatePrice,
+  selectCompletedOrders,
   summarizePartnerEarnings,
 } from "./pricing.service";
 
@@ -64,8 +65,12 @@ describe("pricing service", () => {
 
   it("mengagregasi pendapatan hanya dari pesanan selesai", async () => {
     const data = await buildSeedData(new Date("2026-11-29T09:00:00.000Z"));
+    const completed = selectCompletedOrders(data.orders);
     const summary = summarizePartnerEarnings(data.orders);
 
+    expect(completed.map((order) => order.orderCode.slice(-4))).toEqual([
+      "0001",
+    ]);
     expect(summary).toEqual({
       grossTotal: 38_000,
       commissionTotal: 2_800,

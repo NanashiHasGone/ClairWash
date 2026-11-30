@@ -6,7 +6,7 @@ import { EmptyState, QueryErrorState } from "@/components/ui/empty-state";
 import { LoadingSkeleton } from "@/components/ui/loading-skeleton";
 import { StatCard } from "@/components/ui/stat-card";
 import { usePartnerEarnings } from "@/hooks/use-partner-dashboard";
-import { usePartnerOrders } from "@/hooks/use-partner-orders";
+import { usePartnerCompletedOrders } from "@/hooks/use-partner-orders";
 import { useSession } from "@/hooks/use-session";
 import { formatRupiah } from "@/lib/utils/currency";
 import { formatDateTime } from "@/lib/utils/date";
@@ -15,9 +15,9 @@ export function PartnerEarningsView() {
   const { user } = useSession();
   const actorUserId = user?.id ?? null;
   const earnings = usePartnerEarnings(actorUserId);
-  const orders = usePartnerOrders(actorUserId);
+  const completedOrders = usePartnerCompletedOrders(actorUserId);
 
-  if (!earnings.data || earnings.isLoading || orders.isLoading) {
+  if (!earnings.data || earnings.isLoading || completedOrders.isLoading) {
     return (
       <div className="space-y-5" role="status">
         <span className="sr-only">Memuat pendapatan...</span>
@@ -35,14 +35,17 @@ export function PartnerEarningsView() {
     return <QueryErrorState message={earnings.error} onRetry={earnings.retry} />;
   }
 
-  if (orders.error) {
-    return <QueryErrorState message={orders.error} onRetry={orders.retry} />;
+  if (completedOrders.error) {
+    return (
+      <QueryErrorState
+        message={completedOrders.error}
+        onRetry={completedOrders.retry}
+      />
+    );
   }
 
   const summary = earnings.data;
-  const completed = (orders.data ?? [])
-    .filter((order) => order.status === "completed")
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const completed = completedOrders.data ?? [];
 
   return (
     <div className="space-y-6">

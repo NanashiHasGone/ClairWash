@@ -63,15 +63,17 @@ export function calculatePrice(input: PriceInput): PriceBreakdown {
   };
 }
 
+export function selectCompletedOrders(
+  orders: readonly Order[],
+): Order[] {
+  return orders.filter((order) => order.status === "completed");
+}
+
 export function summarizePartnerEarnings(
   orders: readonly Order[],
 ): PartnerEarningsSummary {
-  return orders.reduce<PartnerEarningsSummary>(
+  return selectCompletedOrders(orders).reduce<PartnerEarningsSummary>(
     (summary, order) => {
-      if (order.status !== "completed") {
-        return summary;
-      }
-
       return {
         grossTotal: summary.grossTotal + order.totalPrice,
         commissionTotal: summary.commissionTotal + order.commissionAmount,

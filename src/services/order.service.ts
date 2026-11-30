@@ -45,7 +45,10 @@ import {
   buildRefundedPayment,
   createInitialPayment,
 } from "./payment.service";
-import { calculatePrice } from "./pricing.service";
+import {
+  calculatePrice,
+  selectCompletedOrders,
+} from "./pricing.service";
 
 export type CreateOrderInput = CreateOrderSchemaInput & { now?: Date };
 
@@ -85,6 +88,7 @@ export interface OrderService {
     customerId: string,
   ): Result<CustomerOrderDetail | null>;
   listOrdersForPartner(actorUserId: string): Result<Order[]>;
+  listCompletedOrdersForPartner(actorUserId: string): Result<Order[]>;
   getOrderDetailForPartner(
     orderId: string,
     actorUserId: string,
@@ -708,6 +712,19 @@ export function listOrdersForPartner(
   );
 }
 
+export function listCompletedOrdersForPartner(
+  actorUserId: string,
+  container: ServiceContainer = createDefaultContainer(),
+): Result<Order[]> {
+  const orders = listOrdersForPartner(actorUserId, container);
+
+  if (!orders.ok) {
+    return err(orders.error);
+  }
+
+  return ok(selectCompletedOrders(orders.value));
+}
+
 export function getOrderDetailForPartner(
   orderId: string,
   actorUserId: string,
@@ -984,6 +1001,8 @@ export function createOrderService(
       getOrderDetailForCustomer(orderId, customerId, container),
     listOrdersForPartner: (actorUserId: string) =>
       listOrdersForPartner(actorUserId, container),
+    listCompletedOrdersForPartner: (actorUserId: string) =>
+      listCompletedOrdersForPartner(actorUserId, container),
     getOrderDetailForPartner: (orderId: string, actorUserId: string) =>
       getOrderDetailForPartner(orderId, actorUserId, container),
     transitionOrder: (input: TransitionOrderInput) =>

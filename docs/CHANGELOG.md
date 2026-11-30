@@ -439,3 +439,41 @@ Fase 6 — Dashboard mitra. Pekerjaan Fase 6 sudah diimplementasikan dan diverif
 ### Langkah pertama besok
 
 Buka mode Plan untuk Fase 7: baca bagian admin pada `docs/SPEC.md` dan `docs/CHANGELOG.md`, lalu sajikan rencana penggantian kelima halaman `TEMPORARY` di atas beserta test dan risikonya; tunggu persetujuan sebelum Build.
+
+## Review Gate - Kumulatif Fase 1 sampai 5D dan Fase 6 (2026-11-30)
+
+### Verdict
+
+- Fase 1 sampai 5D: **LANJUT**. Entri Fase 1-5D tercatat di `docs/CHANGELOG.md` baris 3-348 dan review kumulatif tercatat di commit `2162fce`. Tidak ada regresi pada alur customer yang teruji.
+- Fase 6: **LANJUT**. Delapan acceptance criteria terpenuhi: pesanan customer muncul di mitra yang benar, akses pesanan mitra lain ditolak di UI dan service, perubahan status tersinkron ke customer, layanan dan harga dapat dikelola, riwayat status tersimpan, pendapatan Mitra A bersih Rp25.200 pada seed, semua tombol dan navigasi mitra berfungsi, serta build hijau.
+
+### Verifikasi tooling pada saat review
+
+| Perintah | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 23 file test, 162 test lulus (sebelum dua perbaikan Review Gate) |
+| `npm run build` | Berhasil; 33 rute statis/Partial Prerender |
+
+Setelah perbaikan di bawah, verifikasi ulang: typecheck lulus, lint lulus, `npm run test` 23 file/163 test lulus (satu test baru), dan `npm run build` berhasil dengan 33 rute.
+
+### Review arsitektur
+
+- UI mitra tidak menyentuh storage atau repository; semua data lewat hook ke service. Tidak ada `any`, duplikasi harga, atau duplikasi aturan status. Ikon status di komponen sesuai keputusan Fase 6, sedangkan label dan tone status tetap dari `constants/order-status.ts`.
+- Snapshot harga dan komisi pesanan lama tetap `7.000` dan `10` setelah harga layanan diubah menjadi `9.999` dan tarif komisi menjadi `50` (`src/services/order.service.test.ts`).
+- Test sensitif-waktu sudah dipulihkan di commit `8065122` lewat injeksi `now: seedTime`.
+- Browser CDP 31/31 dengan 0 error konsol tetap menjadi bukti historis Fase 6; tidak diulang pada review ini.
+
+### Daftar perbaikan dan keputusan
+
+| Prioritas | Temuan | Keputusan |
+| --- | --- | --- |
+| P2 | Filter `completed` berada di `partner-earnings-view.tsx`, sehingga aturan "hanya completed" duplikat di JSX | **Dikerjakan**: `selectCompletedOrders` di `pricing.service.ts` menjadi satu-satunya pemilih; `summarizePartnerEarnings` memakainya; `order.service.listCompletedOrdersForPartner` dan hook `usePartnerCompletedOrders` dipakai UI. Test service ditambah. Angka Mitra A tetap Rp25.200. |
+| P2 | Tidak ada bagian Review Gate di changelog | **Dikerjakan**: bagian ini ditambahkan. |
+| P3 | Aksi Terima serta ubah/arsip layanan hanya diuji di level service, belum diklik di browser | **Diterima** untuk prototype; bukti browser historis mencakup aksi tolak dan tambah layanan. |
+| P3 | Beberapa penulisan repository tanpa transaksi atau rollback | **Diterima sebagai batasan prototype localStorage**; keputusan migrasi backend belum diambil. |
+| P3 | RoleGuard hanya sisi browser dan pembayaran digital tetap simulasi | **Diterima sebagai batasan prototype**; produksi wajib memeriksa izin di server. |
+| P3 | Lima halaman admin masih `TEMPORARY` | **Diterima sebagai cakupan Fase 7**, bukan blocker Fase 6. |
+
+Fase 7 belum dimulai. Rencana penggantian kelima halaman admin disajikan di mode Plan dan menunggu persetujuan sebelum Build.

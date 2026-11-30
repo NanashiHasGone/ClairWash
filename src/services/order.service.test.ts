@@ -21,6 +21,7 @@ import {
   getOrderDetailForCustomer,
   getOrderDetailForPartner,
   getOrderForCustomer,
+  listCompletedOrdersForPartner,
   listOrdersForCustomer,
   listOrdersForPartner,
   transitionOrder,
@@ -1073,6 +1074,25 @@ describe("partner order operations", () => {
     expect(
       getOrderDetailForPartner(orderA.id, customer.id, container).ok,
     ).toBe(false);
+  });
+
+  it("hanya mengembalikan pesanan selesai milik mitra", async () => {
+    const container = await setup();
+    const ownerA = findUser(container, "partner-a@clairwash.demo");
+    const ownerB = findUser(container, "partner-b@clairwash.demo");
+    const completedA = unwrap(
+      listCompletedOrdersForPartner(ownerA.id, container),
+    );
+
+    expect(completedA.map((order) => order.orderCode.slice(-4))).toEqual([
+      "0001",
+    ]);
+    expect(completedA.every((order) => order.status === "completed")).toBe(
+      true,
+    );
+    expect(unwrap(listCompletedOrdersForPartner(ownerB.id, container))).toEqual(
+      [],
+    );
   });
 
   it("menolak aksi partner tanpa alasan dan menyimpan alasan penolakan", async () => {

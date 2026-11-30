@@ -25,6 +25,21 @@ export function usePartnerOrders(
   return useServiceQuery(load, !actorUserId);
 }
 
+export function usePartnerCompletedOrders(
+  actorUserId: string | null,
+): ServiceQueryState<Order[]> {
+  const service = useMemo(() => createOrderService(), []);
+  const load = useCallback(
+    () =>
+      actorUserId
+        ? service.listCompletedOrdersForPartner(actorUserId)
+        : ok<Order[]>([]),
+    [actorUserId, service],
+  );
+
+  return useServiceQuery(load, !actorUserId);
+}
+
 export function usePartnerOrderDetail(
   orderId: string,
   actorUserId: string | null,
