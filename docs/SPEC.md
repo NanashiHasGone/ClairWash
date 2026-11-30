@@ -49,7 +49,7 @@ Transisi (dari -> ke [aktor] syarat):
 - confirmed -> awaiting_pickup [partner] jika pickup_delivery; -> awaiting_customer_dropoff [partner] jika dropoff_pickup.
 - confirmed|awaiting_pickup|awaiting_customer_dropoff -> cancelled [customer (hanya sebelum pakaian diterima)|admin] alasan wajib untuk admin.
 - awaiting_pickup -> picked_up [partner]; picked_up|awaiting_customer_dropoff -> received_at_partner [partner].
-- received_at_partner -> awaiting_customer_approval [partner] saat penimbangan aktual memerlukan persetujuan; -> washing [partner] untuk wash_only dan wash_and_iron; -> ironing [partner] untuk iron_only. Pencucian atau setrikaan hanya boleh dimulai setelah berat aktual dicatat sekali melalui aksi layanan record_weight.
+- received_at_partner -> awaiting_customer_approval [partner] saat penimbangan aktual memerlukan persetujuan; -> washing [partner] untuk wash_only dan wash_and_iron; -> ironing [partner] untuk iron_only. Berat aktual dicatat sekali melalui aksi layanan record_weight; jika penimbangan memerlukan persetujuan, pencucian atau setrikaan baru boleh dimulai setelah pelanggan menyetujui penyesuaian.
 - awaiting_customer_approval -> washing (wash_only/wash_and_iron) atau -> ironing (iron_only) [customer] setelah menyetujui penyesuaian; -> cancelled [customer] sebagai penolakan penyesuaian; -> cancelled [admin] dengan alasan. Mitra tidak memiliki aksi transisi pada status ini.
 - washing -> drying; drying -> ironing (hanya wash_and_iron) atau -> ready (hanya wash_only); ironing -> ready. Semuanya [partner].
 - ready -> out_for_delivery (pickup_delivery) atau -> awaiting_customer_pickup (dropoff_pickup) [partner].
