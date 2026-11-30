@@ -16,6 +16,20 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export const PAYMENT_STATUSES = ["unpaid", "paid", "failed", "refunded"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
+export const PAYMENT_KINDS = ["initial", "top_up", "partial_refund"] as const;
+export type PaymentKind = (typeof PAYMENT_KINDS)[number];
+
+export const ADJUSTMENT_RESULTS = ["naik", "turun", "tidak_berubah"] as const;
+export type AdjustmentResult = (typeof ADJUSTMENT_RESULTS)[number];
+
+export const ADJUSTMENT_DECISIONS = [
+  "menunggu",
+  "diterapkan_otomatis",
+  "disetujui",
+  "ditolak",
+] as const;
+export type AdjustmentDecision = (typeof ADJUSTMENT_DECISIONS)[number];
+
 export const ORDER_STATUSES = [
   "pending_partner_confirmation",
   "confirmed",
