@@ -16,6 +16,20 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export const PAYMENT_STATUSES = ["unpaid", "paid", "failed", "refunded"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
+export const PAYMENT_KINDS = ["initial", "top_up", "partial_refund"] as const;
+export type PaymentKind = (typeof PAYMENT_KINDS)[number];
+
+export const ADJUSTMENT_RESULTS = ["naik", "turun", "tidak_berubah"] as const;
+export type AdjustmentResult = (typeof ADJUSTMENT_RESULTS)[number];
+
+export const ADJUSTMENT_DECISIONS = [
+  "menunggu",
+  "diterapkan_otomatis",
+  "disetujui",
+  "ditolak",
+] as const;
+export type AdjustmentDecision = (typeof ADJUSTMENT_DECISIONS)[number];
+
 export const ORDER_STATUSES = [
   "pending_partner_confirmation",
   "confirmed",
@@ -23,6 +37,7 @@ export const ORDER_STATUSES = [
   "picked_up",
   "awaiting_customer_dropoff",
   "received_at_partner",
+  "awaiting_customer_approval",
   "washing",
   "drying",
   "ironing",
@@ -125,6 +140,8 @@ export interface Order {
   minimumChargeKgSnapshot: number;
   commissionRateSnapshot: number;
   estimatedWeightKg: number;
+  actualWeightKg?: number;
+  weightVerifiedAt?: string;
   billableWeightKg: number;
   fulfillmentMethod: FulfillmentMethod;
   pickupAddress?: PickupAddress;
@@ -159,6 +176,7 @@ export interface OrderStatusHistory {
 export interface Payment {
   id: string;
   orderId: string;
+  kind: PaymentKind;
   method: PaymentMethod;
   amount: number;
   status: PaymentStatus;
@@ -167,6 +185,23 @@ export interface Payment {
   refundedAt?: string;
   recordedBy?: string;
   createdAt: string;
+}
+
+export interface OrderAdjustment {
+  id: string;
+  orderId: string;
+  estimatedWeightKg: number;
+  actualWeightKg: number;
+  previousTotalPrice: number;
+  adjustedTotalPrice: number;
+  differenceAmount: number;
+  result: AdjustmentResult;
+  decision: AdjustmentDecision;
+  requiredApproval: boolean;
+  recordedBy: string;
+  decidedBy?: string;
+  createdAt: string;
+  decidedAt?: string;
 }
 
 export interface Notification {
@@ -207,6 +242,7 @@ export interface ClairWashData {
   addresses: Address[];
   orders: Order[];
   orderHistory: OrderStatusHistory[];
+  orderAdjustments: OrderAdjustment[];
   payments: Payment[];
   notifications: Notification[];
   settings: PlatformSettings;

@@ -8,7 +8,7 @@ TEKNOLOGI TETAP: Next.js App Router, TypeScript strict, React, Tailwind CSS, Luc
 
 BAHASA DAN FORMAT: teks UI Bahasa Indonesia; kode dan komentar Bahasa Inggris. Rupiah disimpan sebagai bilangan bulat dan diformat dengan Intl id-ID. Waktu disimpan ISO 8601, ditampilkan zona Asia/Jakarta. Input berat menerima koma maupun titik.
 
-ARSITEKTUR (WAJIB): UI -> hooks -> services -> repository interfaces -> local repositories -> StorageAdapter -> localStorage. UI tidak menyentuh storage atau repository. Tidak ada logika bisnis di JSX. Harga hanya di pricing.service.ts; status hanya di constants/order-status.ts dan order.service.ts; izin hanya di permissions.ts. Service mengembalikan Result; validasi memakai Zod. Halaman yang membaca data adalah Client Component dengan isReady; tanpa middleware untuk auth.
+ARSITEKTUR (WAJIB): UI -> hooks -> services -> repository interfaces -> local repositories -> StorageAdapter -> localStorage. UI tidak menyentuh storage atau repository. Tidak ada logika bisnis di JSX. Harga hanya di pricing.service.ts; kebijakan dan ambang penimbangan hanya di constants/adjustment-policy.ts; status hanya di constants/order-status.ts dan order.service.ts; izin hanya di permissions.ts. Service mengembalikan Result; validasi memakai Zod. Halaman yang membaca data adalah Client Component dengan isReady; tanpa middleware untuk auth.
 
 STANDAR: tanpa kode mati, file atau dependency tidak terpakai, dan tombol dekoratif; setiap tombol, formulir, dan navigasi berfungsi; ada loading, error, empty, konfirmasi, dan toast; jangan mengorbankan fungsi demi tampilan; jangan memakai data statis di komponen; tampilan mengikuti Lampiran B; responsif mulai 360px.
 

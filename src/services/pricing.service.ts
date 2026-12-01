@@ -1,3 +1,7 @@
+import {
+  GARMENT_WEIGHTS,
+  type GarmentItemCounts,
+} from "@/lib/constants/garment-weights";
 import type { FulfillmentMethod, Order } from "@/types/entities";
 
 export interface PriceInput {
@@ -7,6 +11,10 @@ export interface PriceInput {
   fulfillmentMethod: FulfillmentMethod;
   deliveryFee: number;
   commissionRate: number;
+}
+
+export interface AdjustedPriceInput extends Omit<PriceInput, "estimatedWeightKg"> {
+  actualWeightKg: number;
 }
 
 export interface PriceBreakdown {
@@ -40,11 +48,10 @@ export function calculateCommission(
   return Math.round((laundrySubtotal * commissionRate) / 100);
 }
 
-export function calculatePrice(input: PriceInput): PriceBreakdown {
-  const billableWeightKg = calculateBillableWeight(
-    input.estimatedWeightKg,
-    input.minimumChargeKg,
-  );
+function calculatePriceFromBillableWeight(
+  input: Omit<PriceInput, "estimatedWeightKg">,
+  billableWeightKg: number,
+): PriceBreakdown {
   const laundrySubtotal = billableWeightKg * input.pricePerKg;
   const deliveryFee =
     input.fulfillmentMethod === "pickup_delivery" ? input.deliveryFee : 0;
@@ -61,6 +68,36 @@ export function calculatePrice(input: PriceInput): PriceBreakdown {
     commissionAmount,
     partnerNetAmount: laundrySubtotal - commissionAmount,
   };
+}
+
+export function calculatePrice(input: PriceInput): PriceBreakdown {
+  return calculatePriceFromBillableWeight(
+    input,
+    calculateBillableWeight(input.estimatedWeightKg, input.minimumChargeKg),
+  );
+}
+
+export function calculateAdjustedPrice(input: AdjustedPriceInput): PriceBreakdown {
+  return calculatePriceFromBillableWeight(
+    input,
+    calculateBillableWeight(input.actualWeightKg, input.minimumChargeKg),
+  );
+}
+
+export function estimateWeightFromItems(items: GarmentItemCounts): number {
+  let totalKg = 0;
+
+  for (const garment of GARMENT_WEIGHTS) {
+    const count = items[garment.id];
+
+    if (typeof count !== "number" || !Number.isFinite(count) || count <= 0) {
+      continue;
+    }
+
+    totalKg += count * garment.kgPerItem;
+  }
+
+  return Math.round((totalKg + Number.EPSILON) * 10) / 10;
 }
 
 export function selectCompletedOrders(

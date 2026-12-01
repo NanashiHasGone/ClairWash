@@ -1,5 +1,7 @@
+import type { StatusTone } from "@/lib/constants/order-status";
 import type {
   FulfillmentMethod,
+  PaymentKind,
   PaymentMethod,
   PaymentStatus,
   ServiceType,
@@ -21,11 +23,24 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   digital_simulated: "Pembayaran digital (simulasi)",
 };
 
+export const PAYMENT_KIND_LABELS: Record<PaymentKind, string> = {
+  initial: "Pembayaran awal",
+  top_up: "Kekurangan penimbangan",
+  partial_refund: "Pengembalian sebagian",
+};
+
 export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
   unpaid: "Belum Dibayar",
   paid: "Lunas",
   failed: "Gagal",
   refunded: "Dikembalikan",
+};
+
+export const PAYMENT_STATUS_TONES: Record<PaymentStatus, StatusTone> = {
+  unpaid: "waiting",
+  paid: "completed",
+  failed: "rejected",
+  refunded: "refunded",
 };
 
 export const PARTNER_IMAGE_URLS = [

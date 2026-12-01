@@ -8,6 +8,7 @@ export const STORAGE_KEYS = {
   addresses: "ClairWash:addresses",
   orders: "ClairWash:orders",
   orderHistory: "ClairWash:order-history",
+  orderAdjustments: "ClairWash:order-adjustments",
   payments: "ClairWash:payments",
   notifications: "ClairWash:notifications",
   settings: "ClairWash:settings",

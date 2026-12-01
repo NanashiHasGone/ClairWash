@@ -43,8 +43,19 @@ function expectedAllowed(
       return actor === "partner" ? ["received_at_partner"] : [];
     case "received_at_partner":
       return actor === "partner"
-        ? [serviceType === "iron_only" ? "ironing" : "washing"]
+        ? [
+            "awaiting_customer_approval",
+            serviceType === "iron_only" ? "ironing" : "washing",
+          ]
         : [];
+    case "awaiting_customer_approval":
+      if (actor === "customer") {
+        return [
+          serviceType === "iron_only" ? "ironing" : "washing",
+          "cancelled",
+        ];
+      }
+      return actor === "admin" ? ["cancelled"] : [];
     case "washing":
       return actor === "partner"
         ? [serviceType === "wash_and_iron" ? "drying" : "ready"]
@@ -145,6 +156,22 @@ describe("order status table", () => {
         }
       }
     }
+  });
+
+  it("memisahkan aksi transisi dan aksi layanan penimbangan", () => {
+    const serviceActions = ORDER_ACTIONS.filter(
+      (action) => action.kind === "service",
+    );
+
+    expect(serviceActions.map((action) => action.type)).toEqual([
+      "record_weight",
+      "approve_adjustment_wash",
+      "approve_adjustment_iron",
+    ]);
+    expect(ORDER_ACTIONS.every((action) => action.kind !== undefined)).toBe(true);
+    expect(
+      ORDER_ACTIONS.filter((action) => action.to === "awaiting_customer_approval"),
+    ).toHaveLength(1);
   });
 
   it("mewajibkan alasan sesuai aturan status", () => {

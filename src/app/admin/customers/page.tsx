@@ -1,17 +1,13 @@
-// TEMPORARY: customer management will be implemented in a later phase.
+import { AdminCustomerList } from "@/components/admin/admin-customer-list";
+
 // RoleGuard withholds this segment until the client session is resolved.
 export const instant = false;
 
-import { ComingSoon } from "@/components/shared/coming-soon";
+export const metadata = {
+  title: "Data Pelanggan - ClairWash",
+  description: "Lihat dan kelola akun pelanggan ClairWash.",
+};
 
 export default function AdminCustomersPage() {
-  return (
-    <ComingSoon
-      title="Data Pelanggan"
-      description="Lihat dan kelola akun pelanggan ClairWash di sini."
-      feature="manajemen pelanggan"
-      backHref="/admin/dashboard"
-      backLabel="Kembali ke Dashboard"
-    />
-  );
+  return <AdminCustomerList />;
 }

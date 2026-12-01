@@ -44,6 +44,11 @@ export function createRepositories(
       adapter,
       schema: schemas.orderStatusHistorySchema,
     }),
+    orderAdjustments: createLocalRepository({
+      key: STORAGE_KEYS.orderAdjustments,
+      adapter,
+      schema: schemas.orderAdjustmentSchema,
+    }),
     payments: createLocalRepository({
       key: STORAGE_KEYS.payments,
       adapter,

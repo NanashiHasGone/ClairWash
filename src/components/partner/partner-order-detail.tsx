@@ -1,10 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, CircleAlert, Store } from "lucide-react";
+import { useState, useTransition } from "react";
+import { ArrowLeft, CircleAlert, Clock3, Store } from "lucide-react";
 import { OrderTimeline } from "@/components/customer/order-timeline";
 import { PartnerInactiveBanner } from "@/components/partner/partner-inactive-banner";
 import { PartnerOrderActions } from "@/components/partner/partner-order-actions";
+import { WeightAdjustmentCard } from "@/components/partner/weight-adjustment-card";
+import { AdjustmentPaymentCard } from "@/components/shared/adjustment-payment-card";
+import { AdjustmentPriceDetails } from "@/components/shared/adjustment-price-details";
 import { buttonStyles } from "@/components/ui/button";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { EmptyState, QueryErrorState } from "@/components/ui/empty-state";
@@ -13,6 +17,8 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { usePartnerOrderDetail } from "@/hooks/use-partner-orders";
 import { usePartnerProfile } from "@/hooks/use-partner-profile";
 import { useSession } from "@/hooks/use-session";
+import { useToast } from "@/hooks/use-toast";
+import { useWeightAdjustment } from "@/hooks/use-weight-adjustment";
 import {
   FULFILLMENT_METHOD_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -22,7 +28,8 @@ import {
 import { STATUS_LABELS, STATUS_TONES } from "@/lib/constants/order-status";
 import { formatRupiah } from "@/lib/utils/currency";
 import { formatDateTime } from "@/lib/utils/date";
-import { getAllowedActions } from "@/services/order.service";
+import type { WeightAdjustmentPreview } from "@/services/order.service";
+import { selectAdjustmentPayments } from "@/services/payment.service";
 
 export function PartnerOrderDetail({ orderId }: { orderId: string }) {
   const { user, isReady } = useSession();
@@ -32,6 +39,14 @@ export function PartnerOrderDetail({ orderId }: { orderId: string }) {
     actorUserId,
   );
   const profile = usePartnerProfile(actorUserId);
+  const { showToast } = useToast();
+  const { actions: getActions, preview: buildPreview, recordWeight } =
+    useWeightAdjustment();
+  const [weightInput, setWeightInput] = useState("");
+  const [weightPreview, setWeightPreview] =
+    useState<WeightAdjustmentPreview | null>(null);
+  const [weightError, setWeightError] = useState<string | null>(null);
+  const [isRecording, startRecording] = useTransition();
 
   if (!isReady || isLoading) {
     return (
@@ -67,8 +82,56 @@ export function PartnerOrderDetail({ orderId }: { orderId: string }) {
     );
   }
 
-  const { order, payment, history } = data;
-  const actions = getAllowedActions(order, "partner");
+  const { order, payment, payments, adjustment, history } = data;
+  const { topUp, partialRefund } = selectAdjustmentPayments(payments);
+  const allActions = getActions(order, "partner");
+  const actions = allActions.filter((action) => action.kind === "transition");
+  const weightAction = allActions.find(
+    (action) => action.type === "record_weight",
+  );
+  const isAwaitingApproval = order.status === "awaiting_customer_approval";
+
+  function handleWeightChange(value: string) {
+    setWeightInput(value);
+    const result = buildPreview(order, value);
+
+    if (!result.ok) {
+      setWeightPreview(null);
+      setWeightError(result.error.message);
+      return;
+    }
+
+    setWeightPreview(result.value);
+    setWeightError(null);
+  }
+
+  function handleWeightSubmit() {
+    if (!user || !weightAction || !weightPreview) {
+      return;
+    }
+
+    startRecording(() => {
+      const result = recordWeight({
+        orderId: order.id,
+        actorId: user.id,
+        actualWeightKg: weightInput,
+      });
+
+      if (!result.ok) {
+        setWeightError(result.error.message);
+        showToast(result.error.message, "error");
+        return;
+      }
+
+      setWeightError(null);
+      showToast(
+        result.value.adjustment.requiredApproval
+          ? `Berat ${order.orderCode} dicatat dan menunggu persetujuan pelanggan.`
+          : `Berat ${order.orderCode} dicatat. Pesanan dapat dilanjutkan.`,
+        "success",
+      );
+    });
+  }
 
   return (
     <section className="mx-auto max-w-5xl space-y-5 px-4 py-10 sm:px-6 lg:px-8">
@@ -108,11 +171,31 @@ export function PartnerOrderDetail({ orderId }: { orderId: string }) {
               Aksi Pesanan
             </h2>
             <div className="mt-3">
-              <PartnerOrderActions order={order} actions={actions} />
+              {isAwaitingApproval ? (
+                <p className="flex items-start gap-2 rounded-control bg-waiting-bg px-4 py-3 text-sm font-medium text-waiting-ink">
+                  <Clock3 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                  Menunggu persetujuan pelanggan. Pencucian belum dimulai.
+                </p>
+              ) : (
+                <PartnerOrderActions order={order} actions={actions} />
+              )}
             </div>
           </div>
         </CardContent>
       </Card>
+
+      {weightAction ? (
+        <WeightAdjustmentCard
+          order={order}
+          action={weightAction}
+          weightInput={weightInput}
+          preview={weightPreview}
+          error={weightError}
+          isSubmitting={isRecording}
+          onChange={handleWeightChange}
+          onSubmit={handleWeightSubmit}
+        />
+      ) : null}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
@@ -208,6 +291,8 @@ export function PartnerOrderDetail({ orderId }: { orderId: string }) {
                 </dd>
               </div>
             </dl>
+
+            <AdjustmentPriceDetails order={order} adjustment={adjustment} />
           </CardContent>
         </Card>
 
@@ -247,11 +332,24 @@ export function PartnerOrderDetail({ orderId }: { orderId: string }) {
           </CardContent>
         </Card>
 
+        <AdjustmentPaymentCard
+          order={order}
+          topUp={topUp}
+          partialRefund={partialRefund}
+          canPay={false}
+          error={null}
+          isSubmitting={false}
+        />
+
         <Card>
           <CardContent className="p-5 sm:p-6">
             <CardTitle>Riwayat Status</CardTitle>
             <div className="mt-4">
-              <OrderTimeline history={history} currentStatus={order.status} />
+              <OrderTimeline
+                history={history}
+                currentStatus={order.status}
+                adjustment={adjustment}
+              />
             </div>
           </CardContent>
         </Card>

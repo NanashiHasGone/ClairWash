@@ -3,6 +3,7 @@ import {
   CircleDot,
   Clock3,
   PackageCheck,
+  Scale,
   Store,
   Truck,
   WashingMachine,
@@ -10,7 +11,12 @@ import {
 } from "lucide-react";
 import { isTerminalStatus, STATUS_LABELS } from "@/lib/constants/order-status";
 import { formatDateTime } from "@/lib/utils/date";
-import type { OrderStatus, OrderStatusHistory } from "@/types/entities";
+import { buildOrderTimelineEvents } from "@/lib/utils/order-timeline";
+import type {
+  OrderAdjustment,
+  OrderStatus,
+  OrderStatusHistory,
+} from "@/types/entities";
 
 const statusIcons: Partial<Record<OrderStatus, LucideIcon>> = {
   pending_partner_confirmation: Clock3,
@@ -19,6 +25,7 @@ const statusIcons: Partial<Record<OrderStatus, LucideIcon>> = {
   awaiting_customer_dropoff: Store,
   picked_up: Truck,
   received_at_partner: Store,
+  awaiting_customer_approval: Clock3,
   washing: WashingMachine,
   drying: WashingMachine,
   ironing: WashingMachine,
@@ -33,11 +40,16 @@ const statusIcons: Partial<Record<OrderStatus, LucideIcon>> = {
 interface OrderTimelineProps {
   history: OrderStatusHistory[];
   currentStatus: OrderStatus;
+  adjustment?: OrderAdjustment | null;
 }
 
-export function OrderTimeline({ history, currentStatus }: OrderTimelineProps) {
+export function OrderTimeline({
+  history,
+  currentStatus,
+  adjustment = null,
+}: OrderTimelineProps) {
   const isFinished = isTerminalStatus(currentStatus);
-  const steps = [...history].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const steps = buildOrderTimelineEvents(history, adjustment);
 
   if (steps.length === 0) {
     return (
@@ -51,8 +63,9 @@ export function OrderTimeline({ history, currentStatus }: OrderTimelineProps) {
     <ol className="relative space-y-6 border-l-2 border-line-200 pl-6">
       {steps.map((step, index) => {
         const isCurrent = index === steps.length - 1;
-        const Icon = statusIcons[step.newStatus] ?? CircleDot;
-        const isDone = isFinished || !isCurrent;
+        const isStatus = step.kind === "status";
+        const Icon = isStatus ? (statusIcons[step.status] ?? CircleDot) : Scale;
+        const isDone = isStatus && (isFinished || !isCurrent);
 
         return (
           <li key={step.id} className="relative">
@@ -60,7 +73,9 @@ export function OrderTimeline({ history, currentStatus }: OrderTimelineProps) {
               className={`absolute -left-[2.15rem] flex h-8 w-8 items-center justify-center rounded-full border-2 ${
                 isDone
                   ? "border-completed bg-completed text-white"
-                  : "border-primary-600 bg-primary-50 text-primary-600"
+                  : isStatus
+                    ? "border-primary-600 bg-primary-50 text-primary-600"
+                    : "border-accent-500 bg-white text-accent-600"
               }`}
               aria-hidden="true"
             >
@@ -68,16 +83,24 @@ export function OrderTimeline({ history, currentStatus }: OrderTimelineProps) {
             </span>
             <div
               className={`rounded-control p-3 ${
-                isCurrent && !isFinished ? "bg-primary-50" : "bg-white"
+                isCurrent && !isFinished && isStatus
+                  ? "bg-primary-50"
+                  : isStatus
+                    ? "bg-white"
+                    : "bg-surface-50"
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p
                   className={`text-sm font-semibold ${
-                    isCurrent && !isFinished ? "text-primary-700" : "text-navy-900"
+                    isCurrent && !isFinished && isStatus
+                      ? "text-primary-700"
+                      : "text-navy-900"
                   }`}
                 >
-                  {STATUS_LABELS[step.newStatus]}
+                  {isStatus
+                    ? STATUS_LABELS[step.status]
+                    : step.label}
                 </p>
                 <time dateTime={step.createdAt} className="text-xs text-body">
                   {formatDateTime(step.createdAt)}
@@ -88,7 +111,7 @@ export function OrderTimeline({ history, currentStatus }: OrderTimelineProps) {
                   {step.note}
                 </p>
               ) : null}
-              {isCurrent && !isFinished ? (
+              {isCurrent && !isFinished && isStatus ? (
                 <p className="mt-2 text-xs text-primary-600">
                   Status terkini pesanan Anda.
                 </p>

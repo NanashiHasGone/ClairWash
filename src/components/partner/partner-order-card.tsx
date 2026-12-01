@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronRight, MapPin } from "lucide-react";
+import { ChevronRight, Clock3, MapPin } from "lucide-react";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
   FULFILLMENT_METHOD_LABELS,
@@ -49,6 +49,12 @@ export function PartnerOrderCard({ order }: { order: Order }) {
           </dd>
         </div>
       </dl>
+      {order.status === "awaiting_customer_approval" ? (
+        <p className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-waiting-ink">
+          <Clock3 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          Menunggu persetujuan pelanggan
+        </p>
+      ) : null}
       <p className="mt-3 flex items-start gap-1.5 text-xs text-body">
         <MapPin aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span className="line-clamp-2">

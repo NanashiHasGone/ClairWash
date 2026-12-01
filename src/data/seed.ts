@@ -19,6 +19,7 @@ import {
 import { createId } from "@/lib/utils/id";
 import { normalizeEmail } from "@/lib/utils/validation";
 import type { ServiceContainer } from "@/services/container";
+import { migrateLegacyData } from "@/services/migration.service";
 import { calculatePrice } from "@/services/pricing.service";
 import type {
   Address,
@@ -237,6 +238,7 @@ function makePayment(
   return {
     id: createId("pay_"),
     orderId: order.id,
+    kind: "initial",
     method: order.paymentMethod,
     amount: order.totalPrice,
     status,
@@ -518,6 +520,7 @@ export async function buildSeedData(now: Date): Promise<ClairWashData> {
     addresses,
     orders,
     orderHistory,
+    orderAdjustments: [],
     payments,
     notifications,
     settings,
@@ -550,6 +553,7 @@ async function rebuildSeed(
     repositories.addresses.replaceAll(data.addresses),
     repositories.orders.replaceAll(data.orders),
     repositories.orderHistory.replaceAll(data.orderHistory),
+    repositories.orderAdjustments.replaceAll(data.orderAdjustments),
     repositories.payments.replaceAll(data.payments),
     repositories.notifications.replaceAll(data.notifications),
     repositories.settings.replaceAll([data.settings]),
@@ -577,6 +581,7 @@ export async function seedIfNeeded(
     container.repositories.addresses,
     container.repositories.orders,
     container.repositories.orderHistory,
+    container.repositories.orderAdjustments,
     container.repositories.payments,
     container.repositories.notifications,
     container.repositories.settings,
@@ -602,6 +607,10 @@ export async function seedIfNeeded(
 
   if (isMetaCurrent(metaResult.value)) {
     return ok(false);
+  }
+
+  if (metaResult.value?.schemaVersion === 1) {
+    return migrateLegacyData(container);
   }
 
   return rebuildSeed(container, options.now ?? new Date());

@@ -477,3 +477,189 @@ Setelah perbaikan di bawah, verifikasi ulang: typecheck lulus, lint lulus, `npm 
 | P3 | Lima halaman admin masih `TEMPORARY` | **Diterima sebagai cakupan Fase 7**, bukan blocker Fase 6. |
 
 Fase 7 belum dimulai. Rencana penggantian kelima halaman admin disajikan di mode Plan dan menunggu persetujuan sebelum Build.
+
+## Fase 6.5A - Kalkulator estimasi berat pelanggan (2026-11-30)
+
+### Cabang dan cakupan
+
+- Cabang: `fase-6-5-penimbangan`, dibuat dari `master` yang bersih sebagai langkah pertama Build.
+- Tujuan: pelanggan tanpa timbangan dapat memperkirakan berat cucian dari jumlah pakaian. Tidak ada perubahan model data, status, atau penimbangan mitra.
+- `src/lib/constants/garment-weights.ts` menjadi satu-satunya sumber bobot rata-rata per buah (11 jenis sesuai nilai yang ditentukan). Mengubah daftar tidak perlu menyentuh komponen.
+- `src/services/pricing.service.ts`: `estimateWeightFromItems` menjumlahkan `jumlah × kgPerItem`, mengabaikan jumlah negatif, nol, `NaN`, `Infinity`, bukan angka, dan jenis tidak dikenal, lalu membulatkan sekali ke 0,1 kg.
+- `src/lib/utils/number-input.ts`: `formatWeightInput` menghasilkan string berkoma (misalnya `1,3`) yang kompatibel dengan `parseWeightInput`.
+- `src/components/customer/weight-estimator.tsx`: tombol `Hitung dari jumlah pakaian` membuka panel input per jenis, menampilkan estimasi, dan tombol `Gunakan hasil ini` menulis ke field `weightInput`. Teks bantuan menyatakan bahwa ini perkiraan dan berat akhir mengikuti timbangan mitra.
+- `src/components/customer/checkout-form.tsx`: petunjuk `Tidak tahu beratnya?` membuka kalkulator yang sama; `setValue(..., { shouldValidate: true, shouldDirty: true })` mengisi kolom yang tetap dapat diedit manual. `PriceSummary` dan alur `calculatePrice` tidak diubah.
+
+### Keputusan teknis
+
+- `@testing-library/react` dan `jsdom` ditambahkan sebagai **devDependency**. Alasan tertulis: pengujian yang diminta mencakup interaksi klik kalkulator hingga terisinya field `react-hook-form`; Vitest sebelumnya hanya berjalan di environment `node` tanpa DOM. Environment `jsdom` dipakai per-file lewat docblock, sehingga test service lain tetap di `node`.
+- Jumlah pakaian desimal positif diterima oleh fungsi murni; input UI memakai `step="1"`. Spesifikasi hanya melarang jumlah negatif dan bukan angka.
+- Pembulatan dilakukan sekali di akhir dengan koreksi floating point, sehingga `0,9 + 0,15 = 1,05` menjadi `1,1`.
+- Tidak ada halaman `TEMPORARY` baru dan tidak ada dependency runtime baru.
+
+### Pengujian
+
+- `src/services/pricing.service.test.ts`: kombinasi `2 kaos + 1 celana panjang + 1 handuk = 1,3 kg`, kosong/nol, negatif/`NaN`/`Infinity`/string/jenis asing diabaikan, pembulatan `1,05 → 1,1` dan `0,05 → 0,1`, serta format `1,3`.
+- `src/components/customer/weight-estimator.test.tsx`: render `CheckoutForm` dengan fixture dari `buildSeedData`, klik `Buka kalkulator pakaian`, isi tiga jenis pakaian, klik `Gunakan hasil ini`, lalu memastikan field berisi `1,3` dan masih bisa diubah manual ke `4,2`; test kedua memastikan tombol `Hitung dari jumlah pakaian` membuka panel dan `Batal` menutupnya.
+- `vitest.config.ts`: pola `include` diperluas ke `src/**/*.test.tsx`.
+
+### Verifikasi
+
+| Perintah | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 24 file test, 170 test lulus (sebelumnya 23 file/163 test; bertambah 7, tidak ada yang dikurangi) |
+| `npm run build` | Berhasil; 33 rute statis/Partial Prerender |
+
+Uji manual di checkout dilakukan dengan Edge headless melalui CDP terhadap `next start` produksi: masuk sebagai Pelanggan, membuka katalog → detail mitra → pilih layanan, membuka kalkulator, mengisi 2 kaos + 1 celana panjang + 1 handuk, menerapkan hasil (`1,3`), lalu mengubah manual menjadi `4,2`. Ringkasan harga tetap tampil dan **0 error konsol**.
+
+Fase 6.5A selesai. Fase 7 masih menunggu rencana dan persetujuan terpisah.
+
+## Fase 6.5B - Penimbangan mitra dan penyesuaian harga (2026-11-30)
+
+### Cabang dan cakupan
+
+- Cabang `fase-6-5-penimbangan`; Fase 6.5A sudah di-commit di `994eaa4` dan tidak di-merge ke `master`.
+- Domain murni: `src/lib/constants/adjustment-policy.ts` menjadi satu-satunya sumber kebijakan (awal: penimbangan aktif, persetujuan aktif, ambang 20%, kenaikan perlu persetujuan, penurunan otomatis, batas 100 kg) dan `evaluateAdjustment` menjadi satu-satunya penalaran ambang.
+- Model baru: `OrderAdjustment`, `Order.actualWeightKg`, `Order.weightVerifiedAt`, `Payment.kind` (`initial|top_up|partial_refund`), status `awaiting_customer_approval`, serta `OrderAction.kind` (`transition|service`). Koleksi baru `ClairWash:order-adjustments`; `schemaVersion` menjadi 2.
+- Service: `recordActualWeight`, `approveAdjustment`, `rejectAdjustment`, `calculateAdjustedPrice` (memakai snapshot tarif/minimum/komisi/ongkir yang dibekukan), agregasi `deriveOrderPaymentStatus`, payment `top_up`/`partial_refund`, dan simulasi `simulateTopUpPayment`.
+- Penolakan pelanggan dan pembatalan admin pada status menunggu memakai entri `cancel` yang sudah ada; label kontekstual `Tolak Penyesuaian` hanya untuk pelanggan. Tidak ada entri aksi duplikat.
+- UI dan hook penyesuaian, termasuk tombol pembayaran kekurangan, tetap menjadi cakupan 6.5C. Tidak ada halaman `TEMPORARY` baru dan tidak ada dependency runtime baru.
+
+### Keputusan teknis
+
+- Hasil penimbangan dengan berat naik tetapi berat tagihan tidak berubah (3,4 kg -> 3,9 kg) tetap dicatat sebagai `naik` dengan `differenceAmount = 0` dan keputusan `diterapkan_otomatis`; integritas memakai `evaluateAdjustment` sebagai acuan hasil, bukan mengulang aturan ambang.
+- `Order.paymentStatus` tetap memakai empat nilai lama lewat agregasi seluruh payment; `partial_refund` tidak dihitung sebagai tagihan. Kenaikan setelah persetujuan menghasilkan `top_up` unpaid sehingga pesanan menjadi unpaid sampai kekurangan dibayar.
+- Migrasi v1 -> v2 terjadi otomatis di `seedIfNeeded`: pesanan dan riwayat dipertahankan, payment lama diberi `kind: "initial"`, dan koleksi penyesuaian dikosongkan. Versi selain 1 dan 2 tetap di-reseed.
+- Penolakan menandai penyesuaian `ditolak` lebih dulu agar validasi integritas `transitionOrder` melihat status akhir yang benar, lalu memakai jalur `cancel` untuk refund. Jika transisi gagal, keputusan dikembalikan ke `menunggu`.
+- `docs/SPEC.md` hanya diubah pada bagian 5, 6, 7, dan Lampiran A; angka acuan seed tidak diubah. `AGENTS.md` hanya mendapat satu kalimat tentang lokasi kebijakan penimbangan.
+
+### Pengujian
+
+- `src/lib/constants/adjustment-policy.test.ts`: 16 kombinasi kebijakan, contoh 3,4 -> 3,9/4,5/2,2 kg, batas berat, dan override tanpa mengubah nilai bawaan (termasuk test override di service).
+- `src/services/order.service.test.ts`: penimbangan sebelum mencuci, larangan transisi langsung ke pencucian, izin mitra pemilik, approve/reject dengan refund, snapshot tarif dan komisi, top_up/partial_refund, duplikasi dan kasus invalid, semuanya dengan `now` yang diinjeksi.
+- `src/services/payment.service.test.ts`: agregasi status, pembangun top_up/partial_refund, dan simulasi kekurangan pembayaran tanpa mengubah payment awal.
+- `src/services/migration.service.test.ts`: data v1 tanpa `kind` dan tanpa koleksi penyesuaian tetap mempertahankan seluruh pesanan setelah migrasi; versi asing ditolak.
+- `src/lib/data-integrity.test.ts` dan `src/data/seed.test.ts`: invariant penyesuaian, payment kind, waktu verifikasi, seed baru dengan angka acuan lama yang tidak berubah.
+- Seluruh test sensitif-waktu memakai `now` yang diinjeksi; tidak ada test yang dihapus atau dilemahkan.
+
+### Verifikasi
+
+| Perintah | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 26 file test, 214 test lulus (baseline 6.5A: 24 file/170 test; bertambah 44) |
+| `npm run build` | Berhasil; 33 rute statis/Partial Prerender |
+
+Fase 6.5B selesai. Fase 6.5C (hook UI, pratinjau harga kartu mitra, dan alur pembayaran kekurangan) belum dimulai dan menunggu persetujuan terpisah.
+
+## Fase 6.5C - Tampilan penimbangan dan persetujuan
+
+### Perubahan
+
+- `src/services/order.service.ts`: `buildWeightAdjustmentPreview` memakai `parseWeightInput`, `evaluateAdjustment`, dan `calculateAdjustedPrice`; `selectOrderActions` menyaring `getAllowedActions` berdasarkan kebijakan dan keberadaan berat aktual; `CustomerOrderDetail` kini membawa `adjustment` dan seluruh `payments` tanpa menghapus field lama.
+- `src/services/payment.service.ts`: `selectAdjustmentPayments` menjadi selector tunggal untuk `top_up` unpaid dan `partial_refund`, dipakai ulang oleh `getPendingTopUpForOrder`.
+- `src/hooks/use-weight-adjustment.ts`: hook baru yang meneruskan pratinjau, seleksi aksi, `recordActualWeight`, `approveAdjustment`, `rejectAdjustment`, dan `simulateTopUpPayment` ke UI. UI tidak menyentuh storage maupun repository.
+- `src/components/partner/weight-adjustment-card.tsx`: kartu **Catat Berat Timbangan** dengan input koma/titik, pratinjau tarif akhir, dan pesan otomatis/menunggu persetujuan. Tombol berasal dari entri `record_weight` pada `getAllowedActions` melalui `selectOrderActions`.
+- `src/components/partner/partner-order-detail.tsx` dan `partner-order-card.tsx`: kartu penimbangan hanya muncul sebelum berat dicatat; status `awaiting_customer_approval` tidak menampilkan aksi mencuci dan diberi penanda **Menunggu persetujuan pelanggan** pada kartu daftar.
+- `src/components/customer/adjustment-approval-card.tsx`: kartu persetujuan menampilkan berat perkiraan, berat aktual, total lama/baru, dan selisih; tombol **Setujui Penyesuaian** dan **Tolak Penyesuaian** berasal dari `getAllowedActions`. Tolak memakai `ConfirmDialog` yang menjelaskan pembatalan dan pengembalian digital simulasi.
+- `src/components/shared/adjustment-payment-card.tsx`: kartu **Bayar Kekurangan** untuk `top_up` unpaid dan catatan pengembalian sebagian untuk `partial_refund`; dipakai detail customer (dengan tombol simulasi) dan detail partner (tanpa tombol).
+- `src/components/shared/adjustment-price-details.tsx`: rincian perkiraan awal dan angka akhir dipakai bersama oleh kedua detail pesanan.
+- `src/lib/utils/order-timeline.ts` dan `src/components/customer/order-timeline.tsx`: linimasa menggabungkan riwayat status dengan peristiwa pencatatan berat dan keputusan, diurutkan berdasarkan waktu.
+- `src/components/customer/checkout-form.tsx` dan `price-summary.tsx`: teks bantuan bahwa harga akhir mengikuti berat timbangan mitra.
+- `src/lib/utils/currency.ts`: `formatSignedRupiah` untuk menampilkan selisih `+Rp7.000`/`-Rp7.000`; berat tampilan memakai `formatWeightInput` agar memakai koma sesuai id-ID.
+
+### Keputusan teknis
+
+- `getAllowedActions` tetap menjadi satu-satunya sumber tombol aksi. `selectOrderActions` hanya memfilter hasilnya; tabel transisi di `order-status.ts` tidak diubah.
+- Tombol **Bayar Kekurangan** adalah simulasi pembayaran dari `payment.service`, bukan transisi status, sehingga tidak menambah entri status baru.
+- Saat penimbangan aktif dan pesanan berada di `received_at_partner` tanpa berat aktual, `start_washing` disembunyikan sampai penimbangan dicatat. Jika kebijakan `weighingEnabled` dimatikan, perilaku lama dipulihkan tanpa mengubah komponen.
+- Semua angka ambang tetap berada di `adjustment-policy.ts`; komponen dan hook tidak memuat literal batas penyesuaian.
+- Notifikasi record/approve/reject sudah dibuat service 6.5B untuk kedua pihak; fase ini tidak menambah jalur notifikasi baru.
+- Tidak ada dependency baru, tidak ada halaman `TEMPORARY` baru, dan `docs/SPEC.md`/`AGENTS.md` tidak diubah pada fase ini.
+
+### Pengujian
+
+- `src/services/order.service.test.ts`: pratinjau 3,4 -> 3,9 kg (total Rp38.000, selisih Rp0), 4,5 kg (Rp45.000, +Rp7.000, butuh persetujuan), 2,2 kg (Rp31.000, -Rp7.000, otomatis), input invalid, detail membawa `adjustment`/`payments`, dan penghapusan tombol cuci sebelum penimbangan.
+- Bukti perubahan kebijakan tanpa ubah komponen: test menaikkan `approvalThresholdPercent` menjadi 50 sementara, memastikan pratinjau 4,5 kg berubah menjadi otomatis, lalu memulihkan nilai bawaan dan memastikan kembali butuh persetujuan.
+- `src/services/payment.service.test.ts`: selector `top_up` aktif dan `partial_refund`.
+- `src/components/partner/weight-adjustment-card.test.tsx`: kondisi otomatis dan menunggu persetujuan, input koma, serta tombol yang berasal dari aksi.
+- `src/components/customer/adjustment-approval-card.test.tsx`: kondisi menunggu (tombol dari aksi dan callback) serta kondisi ditolak (tanpa tombol persetujuan).
+- `src/components/shared/adjustment-payment-card.test.tsx`: tombol bayar kekurangan untuk pelanggan dan catatan refund tanpa tombol untuk mitra.
+- `src/components/customer/order-timeline.test.tsx`: penggabungan peristiwa penimbangan/keputusan dengan riwayat status dan tampilan linimasa.
+- `src/components/customer/weight-estimator.test.tsx` dan `src/lib/utils/currency.test.ts`: teks bantuan checkout serta format selisih Rupiah.
+- Tidak ada test lama yang dihapus atau dilemahkan.
+
+### Verifikasi
+
+| Perintah | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 30 file test, 232 test lulus (baseline 6.5B: 26 file/214 test; bertambah 18, tidak ada yang dikurangi) |
+| `npm run build` | Berhasil; 33 rute statis/Partial Prerender |
+
+### Uji manual dua tab (belum dijalankan di harness ini)
+
+1. Tab pelanggan membuat pesanan 3,4 kg digital, membayar simulasi, dan melanjutkan sampai `received_at_partner`.
+2. Tab mitra membuka detail, mengisi `4,5` pada kartu **Catat Berat Timbangan**, melihat pratinjau Rp45.000/+Rp7.000, lalu mencatat; tab pelanggan menyetujui, membayar kekurangan, lalu mencuci.
+3. Ulangi dengan `3,9` kg: total Rp38.000, selisih Rp0, langsung masuk pencucian.
+4. Ulangi dengan `2,2` kg: total Rp31.000, selisih -Rp7.000, muncul catatan pengembalian sebagian.
+5. Ulangi dengan `4,5` kg lalu **Tolak Penyesuaian**: pesanan batal, payment digital refunded, notifikasi kedua pihak jelas.
+6. Periksa tampilan pada lebar 360 px, 768 px, dan 1280 px.
+
+Status uji manual: **BELUM DIUJI** (tidak ada browser interaktif di harness; checklist dipakai pada Review Gate oleh pengguna).
+
+## Fase 7 - Dashboard admin dan alat demo (2026-11-30)
+
+### Perubahan
+
+- `src/services/admin.service.ts`: orkestrasi admin baru untuk statistik, daftar pesanan, detail pesanan, daftar mitra/pelanggan/transaksi, toggel aktif, tandai lunas, pengaturan, ekspor, impor, reset, dan isi ulang seed. Semua aksi memakai `Result`, `Zod`, `validateDataIntegrity`, dan pemeriksaan admin aktif.
+- `src/services/order.service.ts`: `getOrderDetailForAdmin` memakai ulang `buildOrderDetail`; `CustomerOrderDetail` kini membawa seluruh `adjustments` secara kronologis selain `adjustment` terpilih.
+- `src/services/payment.service.ts`: `buildMarkedPaidPayment` dipakai ulang oleh simulasi pembayaran dan penandaan lunas admin agar payment digital tetap memiliki `reference` saat `paid`.
+- `src/schemas/admin.ts` dan `src/schemas/entities.ts`: schema input pengaturan serta `clairWashDataSchema` yang mencakup `orderAdjustments` untuk ekspor/impor penuh.
+- `src/hooks/use-admin.ts`, `src/hooks/use-admin-data-tools.ts`: hook query/mutasi admin dan alat demo; impor/reset mengakhiri sesi lalu mengarahkan ke `/login?next=/admin/settings`.
+- `src/lib/utils/admin-table.ts`: util pencarian multi-kata, filter status, dan pagination yang dipakai semua tabel admin.
+- Halaman `/admin/dashboard`, `/admin/orders`, `/admin/orders/[orderId]`, `/admin/partners`, `/admin/customers`, `/admin/payments`, dan `/admin/settings` menggantikan `ComingSoon`.
+- Komponen admin: grid 8 `StatCard`, tabel responsif dengan kartu pada mobile, detail pesanan dengan timeline/riwayat penimbangan/aksi batal beralasan, tabel mitra/pelanggan/transaksi, formulir pengaturan React Hook Form + Zod, dan kartu **Alat Demo** berbingkai kuning dengan tombol Reset merah.
+- `src/components/shared/coming-soon.tsx` dihapus karena tidak lagi dipakai; tidak ada penanda `TEMPORARY` atau `ComingSoon` yang tersisa di `src/`.
+
+### Keputusan teknis
+
+- Statistik dan pendapatan memakai `summarizePartnerEarnings` dari `pricing.service.ts`, sehingga hanya pesanan `completed` yang dihitung. `Payment` tidak dijumlahkan sebagai pendapatan.
+- Aksi admin tetap berasal dari `getAllowedActions`. Pembatalan pada `awaiting_customer_approval` memakai entri `cancel` yang sudah ada dengan `requiresNote`, tanpa menambah transisi baru.
+- `commissionRate` disimpan sebagai persen (`10`), sehingga schema pengaturan membatasi rentang `0` sampai `100`. Perubahan hanya berlaku untuk pesanan baru karena angka lama dibekukan sebagai snapshot.
+- Ekspor/impor/reset memakai `ClairWashData` lengkap termasuk `orderAdjustments`; impor divalidasi dengan `clairWashDataSchema`, `validateDataIntegrity`, dan `SCHEMA_VERSION`. Data yang diimpor atau direset mengganti seluruh repository lokal.
+- Tidak ada dependency baru, backend, payment gateway asli, API peta, atau WhatsApp yang ditambahkan.
+
+### Pengujian
+
+- `src/services/admin.service.test.ts`: statistik seed (5 order, 3 aktif, 1 completed, Rp38.000, komisi Rp2.800, bersih Rp25.200, ongkir Rp10.000), penolakan aktor non-admin, detail admin dengan penyesuaian, toggle mitra/pelanggan, pembayaran unpaid menjadi lunas, pengaturan tanpa mengubah snapshot lama, serta ekspor/impor/reset yang mencakup `order-adjustments`.
+- `src/services/order.service.test.ts`: detail admin untuk pesanan mana pun dan penolakan akses untuk pelanggan; detail membawa riwayat penimbangan lengkap.
+- `src/lib/utils/admin-table.test.ts`: pencarian beberapa kata, filter status, dan pagination.
+- Komponen admin: daftar pesanan (filter dan pindah halaman), detail pesanan (status menunggu, berat, riwayat, konfirmasi pembatalan beralasan), daftar mitra (konfirmasi nonaktif), daftar pelanggan (aktivasi kembali), daftar transaksi (tandai lunas setelah konfirmasi), formulir pengaturan (koma desimal dan batas 100 persen), serta alat demo (ekspor, impor, reset, isi ulang).
+- Tidak ada test lama yang dihapus atau dilemahkan. Baseline 6.5C 30 file/232 test menjadi 39 file/257 test.
+
+### Verifikasi
+
+| Perintah | Hasil |
+| --- | --- |
+| `npm run typecheck` | Lulus, tanpa error |
+| `npm run lint` | Lulus, tanpa error atau peringatan |
+| `npm run test` | 39 file test, 257 test lulus |
+| `npm run build` | Berhasil; 34 rute statis/Partial Prerender |
+
+### Acceptance criteria
+
+| Kriteria | Status |
+| --- | --- |
+| Detail admin menampilkan berat perkiraan/aktual, riwayat penyesuaian, dan status `awaiting_customer_approval` | LULUS (test komponen dan service) |
+| Admin membatalkan pesanan `awaiting_customer_approval` dengan alasan wajib | LULUS (test komponen, aturan `requiresNote`) |
+| Statistik/pendapatan hanya dari `Order completed` | LULUS (test service) |
+| Ekspor/impor/reset mencakup `order-adjustments` | LULUS (test service) |
+| Semua halaman admin tidak lagi `ComingSoon` | LULUS (pencarian source dan build 34 rute) |
+| Uji manual interaksi browser dan responsivitas 360/768/1280 px | BELUM DIUJI (harness tanpa browser interaktif) |
+
+Fase 7 selesai pada cabang `fase-7-admin`. Belum ada merge ke `master`; uji manual dan Review Gate pengguna masih menunggu.

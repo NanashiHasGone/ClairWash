@@ -24,7 +24,12 @@ import {
 import { STATUS_LABELS, STATUS_TONES } from "@/lib/constants/order-status";
 import { formatDateTime } from "@/lib/utils/date";
 import { formatRupiah } from "@/lib/utils/currency";
-import { getAllowedActions, type OrderAction } from "@/services/order.service";
+import { useWeightAdjustment } from "@/hooks/use-weight-adjustment";
+import { AdjustmentApprovalCard } from "@/components/customer/adjustment-approval-card";
+import { AdjustmentPaymentCard } from "@/components/shared/adjustment-payment-card";
+import { AdjustmentPriceDetails } from "@/components/shared/adjustment-price-details";
+import type { OrderAction } from "@/services/order.service";
+import { selectAdjustmentPayments } from "@/services/payment.service";
 
 export function CustomerOrderDetail({ orderId }: { orderId: string }) {
   const { user, isReady } = useSession();
@@ -33,9 +38,14 @@ export function CustomerOrderDetail({ orderId }: { orderId: string }) {
     user?.id ?? null,
   );
   const transition = useOrderTransition();
+  const { actions: getActions, approve, reject, payShortfall } =
+    useWeightAdjustment();
   const { showToast } = useToast();
   const [isSubmitting, startTransition] = useTransition();
   const [dialogAction, setDialogAction] = useState<OrderAction | null>(null);
+  const [isRejectDialogOpen, setIsRejectDialogOpen] = useState(false);
+  const [adjustmentError, setAdjustmentError] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
 
   if (!isReady || isLoading) {
     return (
@@ -90,8 +100,10 @@ export function CustomerOrderDetail({ orderId }: { orderId: string }) {
     );
   }
 
-  const { order, payment, history, partner } = detail;
-  const actions = getAllowedActions(order, "customer");
+  const { order, payment, payments, adjustment, history, partner } = detail;
+  const allActions = getActions(order, "customer");
+  const actions = allActions.filter((action) => action.kind === "transition");
+  const { topUp, partialRefund } = selectAdjustmentPayments(payments);
   const reason = order.rejectionReason ?? order.cancellationReason;
   const willRefund =
     dialogAction?.type === "cancel" &&
@@ -126,6 +138,66 @@ export function CustomerOrderDetail({ orderId }: { orderId: string }) {
         "success",
       );
       setDialogAction(null);
+    });
+  }
+
+  function handleApprove() {
+    if (!user || !adjustment) {
+      return;
+    }
+
+    startTransition(() => {
+      const result = approve({ orderId: order.id, actorId: user.id });
+
+      if (!result.ok) {
+        setAdjustmentError(result.error.message);
+        showToast(result.error.message, "error");
+        return;
+      }
+
+      setAdjustmentError(null);
+      showToast(
+        `Penyesuaian berat ${order.orderCode} disetujui. Pesanan dapat dilanjutkan.`,
+        "success",
+      );
+    });
+  }
+
+  function handleRejectConfirm() {
+    if (!user) {
+      return;
+    }
+
+    startTransition(() => {
+      const result = reject({ orderId: order.id, actorId: user.id });
+
+      if (!result.ok) {
+        setAdjustmentError(result.error.message);
+        showToast(result.error.message, "error");
+        return;
+      }
+
+      setAdjustmentError(null);
+      setIsRejectDialogOpen(false);
+      showToast(
+        `Penyesuaian ditolak. Pesanan ${order.orderCode} dibatalkan dan pembayaran digital dikembalikan secara simulasi.`,
+        "success",
+      );
+    });
+  }
+
+  function handlePayShortfall() {
+    startTransition(() => {
+      const result = payShortfall(order.id);
+
+      if (!result.ok) {
+        setPaymentError(result.error.message);
+        showToast(result.error.message, "error");
+        return;
+      }
+
+      setPaymentError(null);
+      showToast("Kekurangan pembayaran berhasil disimulasikan.", "success");
     });
   }
 
@@ -183,6 +255,20 @@ export function CustomerOrderDetail({ orderId }: { orderId: string }) {
         </div>
       ) : null}
 
+      {adjustment ? (
+        <div className="mt-6">
+          <AdjustmentApprovalCard
+            order={order}
+            adjustment={adjustment}
+            actions={allActions}
+            error={adjustmentError}
+            isSubmitting={isSubmitting}
+            onApprove={handleApprove}
+            onReject={() => setIsRejectDialogOpen(true)}
+          />
+        </div>
+      ) : null}
+
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <Card>
           <CardContent className="p-5 sm:p-6">
@@ -191,7 +277,11 @@ export function CustomerOrderDetail({ orderId }: { orderId: string }) {
               Setiap perubahan status dicatat otomatis.
             </p>
             <div className="mt-6">
-              <OrderTimeline history={history} currentStatus={order.status} />
+              <OrderTimeline
+                history={history}
+                currentStatus={order.status}
+                adjustment={adjustment}
+              />
             </div>
           </CardContent>
         </Card>
@@ -267,6 +357,8 @@ export function CustomerOrderDetail({ orderId }: { orderId: string }) {
                   </div>
                 </dl>
               </div>
+
+              <AdjustmentPriceDetails order={order} adjustment={adjustment} />
             </CardContent>
           </Card>
 
@@ -314,6 +406,16 @@ export function CustomerOrderDetail({ orderId }: { orderId: string }) {
             </CardContent>
           </Card>
 
+          <AdjustmentPaymentCard
+            order={order}
+            topUp={topUp}
+            partialRefund={partialRefund}
+            canPay={user.role === "customer" && topUp !== null}
+            error={paymentError}
+            isSubmitting={isSubmitting}
+            onPay={handlePayShortfall}
+          />
+
           <Card>
             <CardContent className="p-5 sm:p-6">
               <CardTitle>Informasi Mitra</CardTitle>
@@ -359,6 +461,21 @@ export function CustomerOrderDetail({ orderId }: { orderId: string }) {
         isSubmitting={isSubmitting}
         onConfirm={confirmAction}
         onClose={() => setDialogAction(null)}
+      />
+
+      <ConfirmDialog
+        open={isRejectDialogOpen}
+        title="Tolak Penyesuaian"
+        description={`Tolak berat timbangan mitra untuk pesanan ${order.orderCode}? Pesanan akan dibatalkan dan pencucian tidak dimulai. ${
+          order.paymentMethod === "digital_simulated"
+            ? "Pembayaran digital akan dikembalikan secara simulasi."
+            : "Pembayaran tunai akan ditandai batal."
+        } Tindakan ini tidak dapat dibatalkan.`}
+        confirmLabel="Tolak Penyesuaian"
+        showNote={false}
+        isSubmitting={isSubmitting}
+        onConfirm={handleRejectConfirm}
+        onClose={() => setIsRejectDialogOpen(false)}
       />
     </section>
   );
