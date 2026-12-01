@@ -50,10 +50,12 @@ export function RoleGuard({ allow, children }: RoleGuardProps) {
 
   if (!isReady || !user || !canAccessRole(user, roles)) {
     return (
-      <div className="flex min-h-screen items-center justify-center px-4">
-        <p className="text-sm text-body" role="status">
-          Memeriksa akses...
-        </p>
+      <div
+        className="flex min-h-[40vh] items-center justify-center px-4"
+        role="status"
+        aria-live="polite"
+      >
+        <p className="text-sm text-body">Memeriksa akses...</p>
       </div>
     );
   }

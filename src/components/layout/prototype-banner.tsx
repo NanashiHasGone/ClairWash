@@ -29,7 +29,7 @@ export function PrototypeBanner() {
             );
           }}
           aria-label="Tutup pemberitahuan prototype"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control transition-colors duration-150 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
+          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control transition-colors duration-150 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
         >
           <X aria-hidden="true" className="h-4 w-4" />
         </button>
